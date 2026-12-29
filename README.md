@@ -22,7 +22,7 @@ Choose **24 hours**, **7 days**, **30 days**, or **All time**. Sort by project o
 
 ## Your year in coding
 
-Spot busy days, check your longest streak, and compare the last eight full weeks. The calendar always shows the current year, regardless of the report’s date range.
+Spot busy days, check your longest streak, and compare the last eight full weeks. The calendar shows the last 12 months, ending with the current month, regardless of the report’s date range.
 
 ![Example daily token heatmap with activity streaks and weekly totals](media/activity.png)
 

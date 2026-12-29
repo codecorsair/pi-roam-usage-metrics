@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { countsOf, DAY, forecast, HOUR, importReading, meterPercent, parseMeters, timeline, track, updatePlan, zero, type Plan } from "../model.ts";
+import { countsOf, DAY, forecast, HOUR, importReading, meterPercent, parseMeters, timeline, track, updatePlan, yearActivity, zero, type Plan } from "../model.ts";
 
 const now = Date.UTC(2026, 8, 11, 18, 30);
 const plan: Plan = { id: "test", name: "Claude", kind: "plan", resets: now + 3 * DAY, samples: [] };
@@ -74,8 +74,24 @@ test("separates models by provider and aggregates repeated calls", () => {
   assert.equal(days.length, 2);
 });
 
+test("activity rolls by whole UTC months independently of the session range", () => {
+  const start = Date.UTC(2025, 9, 1);
+  const tracker = track("24 hours", now);
+  for (const at of [start - 1, start, now]) tracker.record(at, { ...zero(), total: 5 });
+  const report = tracker.report();
+  assert.equal(report.counts.total, 5);
+  assert.deepEqual(report.days.map(d => d.at), [start, Date.UTC(2026, 8, 11)]);
+  const activity = yearActivity(now, [report]);
+  assert.equal(activity.days[0]?.at, start);
+  assert.equal(activity.days.at(-1)?.at, Date.UTC(2026, 8, 30));
+  assert.equal(activity.elapsed, 346);
+  assert.equal(activity.active, 2);
+  const next = yearActivity(Date.UTC(2026, 9, 1), [report]);
+  assert.equal(next.start, Date.UTC(2025, 10, 1));
+  assert.equal(next.active, 1);
+});
+
 test("year stats merge sessions by UTC day, count leap days and exclude future dates", async () => {
-  const { yearActivity } = await import("../model.ts");
   const jan = Date.UTC(2024, 0, 1);
   const feb = Date.UTC(2024, 1, 29);
   const activity = yearActivity(feb, [
@@ -83,17 +99,18 @@ test("year stats merge sessions by UTC day, count leap days and exclude future d
     { days: [{ at: feb, tokens: 7 }, { at: feb - DAY, tokens: 2 }] },
   ]);
   assert.equal(activity.days.length, 366);
-  assert.equal(activity.elapsed, 60);
+  assert.equal(activity.start, Date.UTC(2023, 2, 1));
+  assert.equal(activity.elapsed, 366);
   assert.equal(activity.active, 3);
   assert.equal(activity.longest, 2);
   assert.deepEqual(activity.busiest, { at: feb, tokens: 11 });
 });
 
 test("earlier weeks use completed Monday–Sunday weeks, including across the year boundary", async () => {
-  const { yearActivity } = await import("../model.ts");
   const monday = Date.UTC(2024, 0, 1);
   const activity = yearActivity(monday, [{ days: [{ at: monday - DAY, tokens: 9 }, { at: monday, tokens: 2 }] }]);
-  assert.equal(activity.active, 1);
+  assert.equal(activity.active, 2);
+  assert.equal(activity.longest, 2);
   assert.deepEqual(activity.weeks.at(-1), { at: monday - 7 * DAY, tokens: 9 });
 });
 

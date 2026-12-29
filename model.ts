@@ -34,19 +34,24 @@ function recordBucket(buckets: Map<number, Counts>, at: number, usage: Counts) {
 function sorted(buckets: Map<number, Counts>) {
   return [...buckets].sort(([a], [b]) => a - b).map(([at, counts]) => ({ at, counts }));
 }
+// Eleven complete UTC months followed by the current calendar month.
+function activityStart(now: number) {
+  const date = new Date(now);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 11, 1);
+}
+
 export function track(range: Range, now: number) {
   const counts = zero();
   const buckets = new Map<number, Counts>();
   const models = new Map<string, { provider: string; model: string; counts: Counts; buckets: Map<number, Counts> }>();
   const days = new Map<number, number>();
-  const today = Math.floor(now / DAY) * DAY;
-  const yearStart = Date.UTC(new Date(now).getUTCFullYear(), 0, 1);
+  const start = activityStart(now);
   return {
     record(at: number, usage: Counts, provider = "Unknown", model = "Unknown") {
       if (!Number.isFinite(at) || at < 0 || at > now) return;
       const day = Math.floor(at / DAY) * DAY;
-      // Keep the current year plus enough history for eight complete earlier weeks in January.
-      if (day >= Math.min(yearStart, today - 63 * DAY) && usage.total > 0) {
+      // Activity is independent of the selected report range.
+      if (day >= start && usage.total > 0) {
         days.set(day, (days.get(day) ?? 0) + usage.total);
       }
       if (at <= now - durations[range]) return;
@@ -70,13 +75,13 @@ export function track(range: Range, now: number) {
 }
 
 export function yearActivity(now: number, reports: readonly Pick<Report, "days">[]) {
-  const year = new Date(now).getUTCFullYear();
-  const start = Date.UTC(year, 0, 1);
-  const end = Date.UTC(year + 1, 0, 1);
+  const start = activityStart(now);
+  const date = new Date(now);
+  const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
   const today = Math.floor(now / DAY) * DAY;
   const history = new Map<number, number>();
   for (const { days } of reports) for (const { at, tokens } of days) {
-    if (at <= today) history.set(at, (history.get(at) ?? 0) + tokens);
+    if (at >= start && at <= today) history.set(at, (history.get(at) ?? 0) + tokens);
   }
   let active = 0;
   let streak = 0;
@@ -99,7 +104,7 @@ export function yearActivity(now: number, reports: readonly Pick<Report, "days">
     for (let d = 0; d < 7; d++) tokens += history.get(at + d * DAY) ?? 0;
     weeks.push({ at, tokens });
   }
-  return { year, days, today, active, elapsed: (today - start) / DAY + 1, longest, busiest, weeks };
+  return { start, days, today, active, elapsed: (today - start) / DAY + 1, longest, busiest, weeks };
 }
 
 export function timeline(range: Range, now: number, reports: readonly Report[]) {

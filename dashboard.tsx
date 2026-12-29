@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { add, type Counts, type Meter, type Metric, forecast, meterPercent, type Range, RANGES, timeline, zero } from "./model.ts";
 import { type Check, isStale } from "./health.ts";
 import { Brand, Icon } from "./icons.tsx";
+import { useProviderName } from "./connections.tsx";
 import { Calendar } from "./calendar.tsx";
 import type { LogState, Finished } from "./scan.tsx";
 import css from "./web.module.css";
@@ -131,6 +132,7 @@ const alphabetical = new Intl.Collator(undefined, { numeric: true, sensitivity: 
 function Breakdown({ type, rows, times, metric, totals }: {
   type: "Project" | "Model"; rows: Row[]; times: number[]; metric: Metric; totals: Counts;
 }) {
+  const providerName = useProviderName();
   const [sort, setSort] = useState<{ column: Column; ascending: boolean }>({ column: "total", ascending: false });
   const latest = times.at(-1);
   const ordered = useMemo(() => {
@@ -172,7 +174,7 @@ function Breakdown({ type, rows, times, metric, totals }: {
           {metrics.map((key) => header(key, labels[key]))}</tr></thead>
           <tbody>{ordered.slice(start, end).map((row) => <tr key={row.id}>
             <th scope="row">{row.provider ? <span className={css.withIcon}>
-              <Brand provider={row.provider} label={row.name} /><span>{row.name}<small className={css.provider}>{row.provider}</small></span>
+              <Brand provider={row.provider} label={row.name} /><span>{row.name}<small className={css.provider}>{providerName(row.provider)}</small></span>
             </span> : row.name}</th><td><Spark values={times.map((at) => row.daily.get(at)?.[metric] ?? 0)} /></td>
             <td>{totals.total > 0 ? `${(100 * row.counts.total / totals.total).toFixed(1)}%` : "—"}</td>
             {metrics.map((key) => <td key={key} title={key === "cost" ? undefined : row.counts[key].toLocaleString()}>{number(key, row.counts[key])}</td>)}

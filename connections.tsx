@@ -44,3 +44,16 @@ export function Connections({ meters }: { meters?: Meter[] }) {
     <p className={css.quiet}>Roam shares sign-in status, not subscription limits. CLI readings may belong to a different account.</p>
   </section>;
 }
+
+// Usage records name an added provider by its thing id. Show the name it has here instead.
+export function useProviderName() {
+  const listed = useThings(PI_WORKSPACE, { from: "here" });
+  const names = new Map<string, string>(listed.kind === "ready" ? listed.rows.flatMap((row) => {
+    if (row.implements !== ModelProvider.name) return [];
+    const kind = [...builtInModelProviders(), CompatibleKind].find((item) => item.name === row.kind);
+    const id = kind && idOf(kind, row);
+    return id ? [[id, row.name] as const] : [];
+  }) : []);
+  // Imported or removed providers have no name here; an opaque id tells the reader nothing.
+  return (provider: string) => names.get(provider) ?? (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(provider) ? "Custom provider" : provider);
+}

@@ -1,5 +1,5 @@
 import { Icon } from "./icons.tsx";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { DAY, yearActivity } from "./model.ts";
 import type { Finished } from "./scan.tsx";
 import css from "./web.module.css";
@@ -8,16 +8,24 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 const utc = (at: number) => new Date(at).toLocaleDateString(undefined, { timeZone: "UTC", day: "numeric", month: "short" });
 const month = (at: number) => new Date(at).toLocaleDateString(undefined, { timeZone: "UTC", month: "short" });
 
+const monthYear = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", month: "short", year: "numeric" });
+
 export function Calendar({ now, reports }: { now: number; reports: Finished[] }) {
   const data = useMemo(() => yearActivity(now, reports.map(({ report }) => report)), [now, reports]);
-  const { days, today, busiest, weeks } = data;
-  const offset = (new Date(days[0]!.at).getUTCDay() + 6) % 7;
+  const { start, days, today, busiest, weeks } = data;
+  const title = `Activity · ${monthYear.format(start)} – ${monthYear.format(today)}`;
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [start]);
+  const offset = (new Date(start).getUTCDay() + 6) % 7;
   const columns = Math.ceil((days.length + offset) / 7);
   const max = busiest?.tokens ?? 1;
   const maxWeek = Math.max(1, ...weeks.map(({ tokens }) => tokens));
-  return <section className={css.year} aria-label={`${data.year} activity`}>
-    <div className={css.line}><h3 className={css.withIcon}><Icon name="year" />{data.year} activity</h3><small className={css.quiet}>Daily tokens · UTC</small></div>
-    <div className={css.scroll}>
+  return <section className={css.year} aria-label={title}>
+    <div className={css.line}><h3 className={css.withIcon}><Icon name="year" />{title}</h3><small className={css.quiet}>Daily tokens · UTC</small></div>
+    <div ref={scroll} className={css.scroll}>
       <div className={css.calendar} style={{ gridTemplateColumns: `2.5em repeat(${columns}, minmax(0, 1fr))` }}>
         {days.map(({ at, tokens }, index) => {
           const column = Math.floor((index + offset) / 7) + 2;
