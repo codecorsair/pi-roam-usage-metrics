@@ -7,17 +7,21 @@ Open **Your settings → Usage Metrics** or choose **Usage settings** in the rep
 The bundled collector runs on the Pi server. Signing in to a provider in Roam does not sign in its command-line client.
 
 1. Install the official client for each plan you want to track on the server. As the OS user running Pi, run `claude auth login --claudeai` or `codex login` (choose ChatGPT). The collector looks in `~/.local/bin`, `~/.bun/bin` and standard system paths. It also needs system curl.
+
+   On **macOS**, Homebrew’s `/opt/homebrew/bin` is searched too. On **Windows**, the collector looks for `claude.exe` and `codex.exe` (also on `PATH`); the `.cmd` shims that `npm install -g` creates are not used, so install the native client.
 2. Run `pi-roam paths` to locate the Pi **state** directory. Inside it, create or edit `usage-metrics/credentials.json` as the server user. Set the file permissions to `0600`. Enable only the clients you use:
 
    ```json
    {"USE_CLAUDE_CLI": true, "USE_CODEX_CLI": true}
    ```
 
+   On **Windows** this file is not read, because its privacy can’t be checked. Set `ROAM_USAGE_USE_CLAUDE_CLI=1` and/or `ROAM_USAGE_USE_CODEX_CLI=1` in the Pi server’s environment instead, and restart it.
+
 3. Choose **Refresh now** in Usage Metrics settings. The default interval is two hours. Choose **Off** to stop scheduled checks.
 
 The collector asks the signed-in clients for limits without sending a model prompt. Claude’s usage interface is experimental. If you see a sign-in reminder, sign in again on the server and refresh. Claude renewal reminders start no earlier than 24 hours before the earliest reported expiration.
 
-For direct provider access, the server also accepts `ROAM_USAGE_CLAUDE_TOKEN`, `ROAM_USAGE_CODEX_TOKEN`, or `ROAM_USAGE_OPENROUTER_KEY` in its environment or the same private file. Keep secrets out of session folders and history archives.
+For direct provider access, the server also accepts `ROAM_USAGE_CLAUDE_TOKEN`, `ROAM_USAGE_CODEX_TOKEN`, or `ROAM_USAGE_OPENROUTER_KEY` in its environment or (on Linux and macOS) the same private file. Keep secrets out of session folders and history archives.
 
 ## Other session histories
 

@@ -6,7 +6,7 @@ History commands run offline. They don't need a provider account, an API key, or
 
 ## Install
 
-**Linux x64 with glibc** (tested on Ubuntu 24.04). The npm package requires Node.js 22.19 or newer. It includes the native quota collector, has no runtime npm dependencies, and needs no install scripts.
+**Linux x64** with glibc 2.34 or later, **macOS 15 or later on Apple silicon**, or **Windows x64** with the [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). The npm package requires Node.js 22.19 or newer. It includes the native quota collector, has no runtime npm dependencies, and needs no install scripts.
 
 ```sh
 npm install --global @jbcode/roam-usage
@@ -121,18 +121,30 @@ Use `roam-usage help export` or `roam-usage <command> --help`. Commands return `
 
 ## Standalone installation
 
-With the Linux x64 tarball and matching checksum in the same folder:
+Download the archive for your platform (`linux-x64`, `darwin-arm64` or `win32-x64`) and its `.sha256` file into one folder. Keep the two executables together. The standalone CLI embeds a Bun runtime and needs no Node, Bun or Blood installation. The npm package uses your existing Node runtime instead. Both include the same Blood collector.
+
+Linux (on macOS, use `shasum -a 256 -c` and `darwin-arm64`):
 
 ```sh
-sha256sum -c roam-usage-v0.1.0-linux-x64.tar.gz.sha256 &&
-tar -xzf roam-usage-v0.1.0-linux-x64.tar.gz &&
-install -d "$HOME/.local/bin" &&
-install -m755 roam-usage-v0.1.0-linux-x64/roam-usage roam-usage-v0.1.0-linux-x64/roam-usage-core "$HOME/.local/bin/"
+sha256sum -c roam-usage-v0.1.1-linux-x64.tar.gz.sha256 &&
+tar -xzf roam-usage-v0.1.1-linux-x64.tar.gz &&
+mkdir -p "$HOME/.local/bin" &&
+install -m755 roam-usage-v0.1.1-linux-x64/roam-usage roam-usage-v0.1.1-linux-x64/roam-usage-core "$HOME/.local/bin/"
 export PATH="$HOME/.local/bin:$PATH"
 roam-usage doctor
 ```
 
-Keep the two executables together. The standalone CLI embeds a Bun runtime and needs no Node, Bun or Blood installation. The npm package uses your existing Node runtime instead. Both include the same Blood collector.
+The macOS executables are not notarized. If Gatekeeper blocks a downloaded copy, check its checksum, then run `xattr -d com.apple.quarantine` on both files.
+
+Windows, in PowerShell (compare the hash with the `.sha256` file):
+
+```powershell
+(Get-FileHash roam-usage-v0.1.1-win32-x64.tar.gz).Hash
+tar -xzf roam-usage-v0.1.1-win32-x64.tar.gz
+.\roam-usage-v0.1.1-win32-x64\roam-usage.exe doctor
+```
+
+The shell examples above use POSIX quoting and `umask`. In PowerShell, write output with `-o` rather than redirecting, and give full paths instead of `~`. On Windows, set `ROAM_USAGE_CODEX_CLI` or `ROAM_USAGE_CLAUDE_CLI` if `doctor` doesn't find a client; `.cmd` shims from `npm install -g` aren't used.
 
 ## License
 

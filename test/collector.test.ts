@@ -152,3 +152,21 @@ test("collector uses the native probe and passes only OS settings", () => {
   assert.equal(probeName, win ? "roam-usage.exe" : "roam-usage");
   assert.deepEqual(Object.keys(childEnv(systemPath)).sort(), win ? ["PATH", "SystemRoot"] : ["PATH"]);
 });
+
+test("installs and runs the bundled probe on this platform", {
+  skip: !existsSync(source) && "Bundle the probe first", timeout: 20000,
+}, async (t) => {
+  const state = await mkdtemp(join(tmpdir(), "probe-collector-"));
+  const home = await mkdtemp(join(tmpdir(), "probe-home-"));
+  const cancel = new AbortController();
+  const collector = createCollector(state, source, undefined, home);
+  const task = collector.start(cancel.signal);
+  t.after(async () => {
+    cancel.abort();
+    await task;
+    await rm(state, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 100 && collector.status().health === "Starting"; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.match(collector.status().health, /^roam-usage \d+\.\d+\.\d+$/);
+});

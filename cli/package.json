@@ -1,6 +1,6 @@
 {
   "name": "@jbcode/roam-usage",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Export local coding-agent usage, inspect portable archives and check weekly Claude and Codex quotas.",
   "license": "MIT",

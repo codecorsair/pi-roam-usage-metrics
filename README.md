@@ -10,7 +10,15 @@ See how many tokens you used this week and whether your Claude or Codex plan mig
 pi-roam plugin install npm:@jbcode/pi-roam-usage-metrics
 ```
 
-The npm release supports **Linux x64 with glibc**. Roam session reports work immediately. The quota collector is included; you don’t need a separate CLI.
+Roam session reports work immediately. The quota collector is included; you don’t need a separate CLI.
+
+| Pi server | Collector needs |
+| --- | --- |
+| Linux x64 | glibc 2.34 or later, system `curl` |
+| macOS on Apple silicon | macOS 15 or later |
+| Windows x64 | The [Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) |
+
+On Windows, **Import archive** is not available yet; session folders on the server still work. Pi Roam’s own Windows support is still in progress. On other systems the Roam session reports work, but the collector does not run.
 
 Open **Your settings → Usage Metrics** to add a weekly plan, set an API budget, or [set up automatic quota readings](SETUP.md).
 

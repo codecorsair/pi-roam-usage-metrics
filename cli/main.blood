@@ -214,7 +214,7 @@ priv fn reply(mut child: std.sys.IoChild, id: u64, claude: bool) -> str fails { 
 }
 
 priv fn exchange(mut child: std.sys.IoChild) -> str fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
-    child.write_all("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"usage_metrics\",\"version\":\"0.1.0\"}}}\n")?
+    child.write_all("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"usage_metrics\",\"version\":\"0.1.1\"}}}\n")?
     let _ = reply(mut child, 1, false)?
     child.write_all("{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}\n")?
     reply(mut child, 2, false)?
@@ -295,7 +295,7 @@ pub fn main() -> u8 {
             return 0
         }
         if args.len() == 1 && (args[0] == "--version" || args[0] == "-v") {
-            std.sys.Stdio.write_out("roam-usage 0.1.0\n") catch {
+            std.sys.Stdio.write_out("roam-usage 0.1.1\n") catch {
                 _ => {
                     std.sys.Stdio.eprintln("Cannot write version.")
                     return 1

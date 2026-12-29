@@ -7,7 +7,8 @@ import { clientPath, doctor } from "./doctor.ts";
 import { help, providers, version } from "./help.ts";
 
 // npm runs a JS bundle via Node, while the standalone entry lives in Bun's virtual filesystem.
-const compiled = /^\/(?:[a-z]:\/)?(?:\$bunfs|~bun)\//i.test(new URL(import.meta.url).pathname);
+// Bun's virtual drive can arrive percent-encoded (B:/%7EBUN) on Windows.
+const compiled = /^\/(?:[a-z]:\/)?(?:\$bunfs|~bun)\//i.test(decodeURIComponent(new URL(import.meta.url).pathname));
 const location = realpathSync(compiled ? process.execPath : fileURLToPath(import.meta.url));
 const dir = dirname(location);
 const platformDir = join(dir, `${process.platform}-${process.arch}`);

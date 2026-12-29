@@ -17,7 +17,7 @@ const providers = [
   { id: "openrouter", key: "ROAM_USAGE_OPENROUTER_KEY", name: "OpenRouter key", provider: "openrouter" },
 ] as const;
 const intervals = [0, 15, 30, 60, 120];
-const version = "roam-usage 0.1.0";
+const version = "roam-usage 0.1.1";
 async function atomic(file: string, data: string | Buffer, mode = 0o600) {
   const tmp = `${file}.${randomUUID()}`;
   try {
