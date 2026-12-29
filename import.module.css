@@ -1,0 +1,15 @@
+.archives, .card, .totals { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 9px; overflow-wrap: anywhere; }
+.note, .totals { color: var(--quiet); font-size: .78rem; }
+.totals { gap: 2px; font-variant-numeric: tabular-nums; }
+.line, .actions, .command { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.line { justify-content: space-between; }
+.actions progress { width: min(10rem, 100%); accent-color: var(--blue); }
+.card { border: 1px solid var(--edge); border-radius: 8px; padding: 12px; }
+.name { display: grid; gap: 4px; }
+.card label { cursor: pointer; }
+.card input[type="checkbox"] { margin: 0 3px 0 0; vertical-align: middle; accent-color: var(--blue); }
+.warning { color: var(--amber); }
+.help summary { cursor: pointer; color: var(--blue); }
+.help > p { margin-block: 8px; color: var(--quiet); }
+.command { background: var(--surface); padding: 7px; border-radius: 6px; margin-block: 6px; }
+.command code { flex: 1 1 12rem; min-width: 0; font-size: .75rem; user-select: all; }

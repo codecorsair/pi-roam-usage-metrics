@@ -1,0 +1,21 @@
+{
+  "name": "@jbcode/pi-roam-usage-metrics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "exports": {
+    "./contract.ts": "./contract.ts"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "typescript": "^6.0.0"
+  }
+}

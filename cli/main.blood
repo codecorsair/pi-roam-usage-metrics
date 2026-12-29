@@ -1,0 +1,382 @@
+namespace roam_usage
+
+@derive(Copy)
+priv enum BadProbe { Input, Unavailable, Shape, Login, Limited, Network }
+
+@derive(std.Json)
+priv struct Reading {
+    version: u64
+    provider: str
+    kind: str
+    name: str
+    at: u64
+    @std.Json(omit_empty)
+    percent: Option<f64>
+    @std.Json(omit_empty)
+    resets: Option<u64>
+    @std.Json(omit_empty)
+    spent: Option<f64>
+    @std.Json(omit_empty)
+    budget: Option<f64>
+}
+
+priv fn weekly(provider: str, name: str, at: u64, percent: f64, resets: u64) -> Reading fails { BadProbe } {
+    if !(percent >= 0.0 && percent <= 100.0) || resets <= at || resets - at > 604800000 {
+        fail .Shape
+    }
+    Reading { version: 1, provider: provider.clone(), kind: "plan", name: name.clone(), at, percent: .Some(percent), resets: .Some(resets), spent: .None, budget: .None }
+}
+
+priv fn decode(provider: str, name: str, at: u64, body: [u8]) -> Reading fails { BadProbe, std.json.Bad, std.Malformed } {
+    let root = std.json.Cursor.new(body)
+    if provider == "claude-statusline" {
+        let week = root.field("rate_limits")?.field("seven_day")?
+        let reset = week.field("resets_at")?.as_u64()?
+        if reset > 253402300799 { fail .Shape }
+        return weekly("anthropic", name, at, week.field("used_percentage")?.as_f64()?, reset * 1000)?
+    }
+    if provider == "codex-cli" {
+        let limits = root.field("result")?.field("rateLimits")?
+        let id = limits.opt_str("limitId")? ?? "codex"
+        if id != "codex" { fail .Shape }
+        for field in ["primary", "secondary"] {
+            if limits.opt_field(field)? is .Some(window) {
+                if (window.opt_u64("windowDurationMins")? ?? 0) == 10080 {
+                    let reset = window.field("resetsAt")?.as_u64()?
+                    if reset > 253402300799 { fail .Shape }
+                    return weekly("openai-codex", name, at, window.field("usedPercent")?.as_f64()?, reset * 1000)?
+                }
+            }
+        }
+        fail .Shape
+    }
+    if provider == "claude" || provider == "claude-cli" {
+        let limits = if provider == "claude-cli" {
+            let report = root.field("response")?.field("response")?
+            if !report.field("rate_limits_available")?.as_bool()? { fail .Unavailable }
+            report.field("rate_limits")?
+        } else { root }
+        let week = limits.field("seven_day")?
+        let reset = std.time.parse_rfc3339(week.field("resets_at")?.as_str()?)?
+        if reset.ns < 0 {
+            fail .Shape
+        }
+        return weekly("anthropic", name, at, week.field("utilization")?.as_f64()?, reset.ns.to_u64() / 1000000)?
+    }
+    if provider == "codex" {
+        let limits = root.field("rate_limit")?
+        for field in ["primary_window", "secondary_window"] {
+            if limits.opt_field(field)? is .Some(window) {
+                if (window.opt_u64("limit_window_seconds")? ?? 0) == 604800 {
+                    let reset = window.field("reset_at")?.as_u64()?
+                    if reset > 253402300799 {
+                        fail .Shape
+                    }
+                    return weekly("openai-codex", name, at, window.field("used_percent")?.as_f64()?, reset * 1000)?
+                }
+            }
+        }
+        fail .Shape
+    }
+    if provider == "openrouter" {
+        let key = root.field("data")?
+        let spent = key.field("usage")?.as_f64()?
+        let budget = key.field("limit")?.as_f64()?
+        if !(spent >= 0.0 && spent < 1000000000000.0 && budget > 0.0 && budget < 1000000000000.0) {
+            fail .Shape
+        }
+        // Do not combine lifetime spend with a resettable key budget.
+        let reset = key.opt_str("limit_reset")? ?? ""
+        let matched = if reset == "" { spent } else if reset == "daily" {
+            key.field("usage_daily")?.as_f64()?
+        } else if reset == "weekly" {
+            key.field("usage_weekly")?.as_f64()?
+        } else if reset == "monthly" {
+            key.field("usage_monthly")?.as_f64()?
+        } else {
+            fail .Shape
+        }
+        if !(matched >= 0.0 && matched < 1000000000000.0) {
+            fail .Shape
+        }
+        return Reading { version: 1, provider: "openrouter", kind: "api", name: name.clone(), at, percent: .None, resets: .None, spent: .Some(matched), budget: .Some(budget) }
+    }
+    fail .Input
+}
+
+priv fn valid_token(token: str) -> bool {
+    if token.len() == 0 || token.len() > 8192 {
+        return false
+    }
+    for i in 0..token.len() {
+        let byte = token.byte(i)
+        if byte < 33 || byte > 126 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn fetch(url: str, token: str, claude: bool) -> std.bytes.Bytes needs { std.sys.Process } fails { BadProbe, std.sys.IoError } {
+    let cmd = std.sys.command("curl")
+    // Use platform TLS, no .curlrc, no redirect following, and keep credentials out of argv.
+    cmd.args = ["--disable", "--proto", "=https", "--silent", "--fail", "--write-out", "%{onerror}%{response_code}", "--connect-timeout", "5", "--max-time", "12", "--max-filesize", "65536", "--header", "@-", "--", url.clone()]
+    cmd.env = .Some([])
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true, detached: false })?
+    let headers = if claude {
+        "Authorization: Bearer $token\nanthropic-beta: oauth-2025-04-20\n"
+    } else {
+        "Authorization: Bearer $token\n"
+    }
+    let out = collect(mut child, headers) catch {
+        _ => {
+            std.sys.IoChild.abort(move child)
+            fail .Unavailable
+        }
+    }
+    let exit = std.sys.IoChild.wait(move child)?
+    if exit is .Code(code) {
+        if code == 0 { return out }
+        if code == 22 {
+            let status = out.to_str() ?? ""
+            if status == "401" { fail .Login }
+            if status == "429" { fail .Limited }
+        }
+        if code == 6 || code == 7 || code == 28 { fail .Network }
+    }
+    fail .Unavailable
+}
+
+priv fn collect(mut child: std.sys.IoChild, headers: str) -> std.bytes.Bytes needs { std.sys.Process } fails { BadProbe, std.sys.IoError } {
+    child.write_all(headers)?
+    child.close_stdin()
+    let out = std.bytes.Bytes.new()
+    loop {
+        if child.read_stdout_within(mut out, 15000000000)? == 0 {
+            break
+        }
+        if out.len() > 65536 {
+            fail .Unavailable
+        }
+    }
+    out
+}
+
+// Only classify an error envelope. Never forward the error text or parse model output.
+priv fn classify(message: str) -> BadProbe {
+    if message.contains("429 Too Many Requests") || message.contains("HTTP 429") || message.contains("rate_limit_error") || message.contains("rate_limit_exceeded") {
+        return .Limited
+    }
+    if message.contains("401 Unauthorized") || message.contains("HTTP 401") || message.contains("authentication_error") || message.contains("refresh_token_expired") || message.contains("refresh_token_invalidated") || message.contains("invalid_grant") || message.contains("account authentication required") || message.contains("Please run /login") {
+        return .Login
+    }
+    if message.contains("ECONNREFUSED") || message.contains("ENOTFOUND") || message.contains("timed out") || message.contains("connection failed") {
+        return .Network
+    }
+    .Unavailable
+}
+
+// The official app-server protocol owns authentication. No login, model call, or token export.
+priv fn reply(mut child: std.sys.IoChild, id: u64, claude: bool) -> str fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    let start: u64 = 0
+    for _ in 0..32 {
+        let before = out.len()
+        if child.read_stdout_within(mut out, 6000000000)? == 0 || out.len() > 262144 { fail .Unavailable }
+        for i in before..out.len() {
+            if out.view_of()[i] == 10 {
+                let line = out.view_of()[start..i]
+                start = i + 1
+                let root = std.json.Cursor.new(line)
+                if claude {
+                    if (root.opt_str("type")? ?? "") != "control_response" { continue }
+                    let envelope = root.field("response")?
+                    if envelope.field("request_id")?.as_str()? != "$id" { continue }
+                    if envelope.field("subtype")?.as_str()? != "success" {
+                        fail classify(envelope.opt_str("error")? ?? "")
+                    }
+                } else {
+                    if (root.opt_u64("id")? ?? 0) != id { continue }
+                    if root.opt_field("error")? is .Some(error) {
+                        fail classify(error.opt_str("message")? ?? "")
+                    }
+                }
+                return line.to_str()?
+            }
+        }
+    }
+    fail .Unavailable
+}
+
+priv fn exchange(mut child: std.sys.IoChild) -> str fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
+    child.write_all("{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"usage_metrics\",\"version\":\"0.1.0\"}}}\n")?
+    let _ = reply(mut child, 1, false)?
+    child.write_all("{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}\n")?
+    reply(mut child, 2, false)?
+}
+
+// Claude Agent SDK's experimental get_usage control exchange. No user message is sent.
+priv fn claude_usage(mut child: std.sys.IoChild) -> str fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
+    child.write_all("{\"type\":\"control_request\",\"request_id\":\"1\",\"request\":{\"subtype\":\"initialize\"}}\n")?
+    let _ = reply(mut child, 1, true)?
+    child.write_all("{\"type\":\"control_request\",\"request_id\":\"2\",\"request\":{\"subtype\":\"get_usage\",\"skip_behaviors\":true}}\n")?
+    reply(mut child, 2, true)?
+}
+
+priv fn local_cli(claude: bool) -> str needs { std.sys.Env, std.sys.Process } fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let executable = if claude {
+        std.sys.Env.var("ROAM_USAGE_CLAUDE_CLI") ?? (std.sys.Env.var("USAGE_PROBE_CLAUDE_CLI") ?? "claude")
+    } else { std.sys.Env.var("ROAM_USAGE_CODEX_CLI") ?? (std.sys.Env.var("USAGE_PROBE_CODEX_CLI") ?? "codex") }
+    let cmd = std.sys.command(executable)
+    cmd.args = if claude {
+        ["--safe-mode", "--strict-mcp-config", "--no-chrome", "--tools", "", "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "-p"]
+    } else { ["app-server", "--listen", "stdio://"] }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true, detached: false })?
+    defer std.sys.IoChild.abort(move child)
+    if claude { claude_usage(mut child)? } else { exchange(mut child)? }
+}
+
+priv fn probe() -> Reading needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process } fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let args = std.os.args()
+    if args.len() == 0 || args.len() > 2 {
+        fail .Input
+    }
+    let provider = args[0]
+    if provider == "claude-statusline" || provider == "claude-cli" || provider == "codex-cli" {
+        let name = if args.len() == 2 { args[1].trim() } else if provider == "codex-cli" { "Codex weekly" } else { "Claude weekly" }
+        if name.is_empty() || name.len() > 64 { fail .Input }
+        let body = if provider == "claude-statusline" {
+            std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+        } else { local_cli(provider == "claude-cli")? }
+        let now = std.sys.Clock.wall().ns
+        if now < 0 { fail .Input }
+        return decode(provider, name, now.to_u64() / 1000000, body)?
+    }
+    let (url, var, default_name) = if provider == "claude" {
+        ("https://api.anthropic.com/api/oauth/usage", "USAGE_PROBE_CLAUDE_TOKEN", "Claude weekly")
+    } else if provider == "codex" {
+        ("https://chatgpt.com/backend-api/wham/usage", "USAGE_PROBE_CODEX_TOKEN", "Codex weekly")
+    } else if provider == "openrouter" {
+        ("https://openrouter.ai/api/v1/key", "OPENROUTER_API_KEY", "OpenRouter key")
+    } else {
+        fail .Input
+    }
+    let token = std.sys.Env.var(var.replace("USAGE_PROBE_", "ROAM_USAGE_")) ?? (std.sys.Env.var(var) ?? "")
+    if !valid_token(token) {
+        fail .Input
+    }
+    let name = if args.len() == 2 { args[1].trim() } else { default_name }
+    if name.is_empty() || name.len() > 64 {
+        fail .Input
+    }
+    let body = fetch(url, token, provider == "claude")?
+    let now = std.sys.Clock.wall().ns
+    if now < 0 {
+        fail .Input
+    }
+    decode(provider, name, now.to_u64() / 1000000, body.view_of())?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+            std.sys.Stdio.write_out("Usage: roam-usage claude-cli|codex-cli|claude-statusline|claude|codex|openrouter [label]\nCollector build: use the standalone release for history archives.\n") catch {
+                _ => {
+                    std.sys.Stdio.eprintln("Cannot write help.")
+                    return 1
+                }
+            }
+            return 0
+        }
+        if args.len() == 1 && (args[0] == "--version" || args[0] == "-v") {
+            std.sys.Stdio.write_out("roam-usage 0.1.0\n") catch {
+                _ => {
+                    std.sys.Stdio.eprintln("Cannot write version.")
+                    return 1
+                }
+            }
+            return 0
+        }
+        let reading = probe() catch {
+            BadProbe.Input => {
+                std.sys.Stdio.eprintln("Usage: roam-usage claude|codex|openrouter|codex-cli|claude-cli|claude-statusline [label]. Check provider configuration.")
+                return 2
+            }
+            BadProbe.Login => {
+                std.sys.Stdio.eprintln("Provider authentication required.")
+                return 3
+            }
+            BadProbe.Limited => {
+                std.sys.Stdio.eprintln("Provider rate limited the request.")
+                return 4
+            }
+            BadProbe.Network => {
+                std.sys.Stdio.eprintln("Provider network unavailable.")
+                return 5
+            }
+            BadProbe.Unavailable => {
+                std.sys.Stdio.eprintln("Provider request failed. Check authorization, network, and rate limits.")
+                return 1
+            }
+            _ => {
+                std.sys.Stdio.eprintln("No supported usage window returned, or the request could not be completed.")
+                return 1
+            }
+        }
+        let line = std.json.encode(reading)
+        std.sys.Stdio.write_out("$line\n") catch {
+            _ => {
+                std.sys.Stdio.eprintln("Failed to write the usage reading.")
+                return 1
+            }
+        }
+        0
+    }
+}
+
+test "reads Claude weekly percentage" {
+    let reading = decode("claude", "Claude", 1767225600000, "{\"seven_day\":{\"utilization\":6.5,\"resets_at\":\"2026-01-05T00:00:00Z\"}}")?
+    assert reading.percent == .Some(6.5)
+    assert reading.resets == .Some(1767571200000)
+}
+
+test "selects Codex weekly window by duration" {
+    let reading = decode("codex", "Codex", 1767225600000, "{\"rate_limit\":{\"primary_window\":{\"limit_window_seconds\":18000},\"secondary_window\":{\"limit_window_seconds\":604800,\"used_percent\":43,\"reset_at\":1767571200}}}")?
+    assert reading.percent == .Some(43.0)
+}
+
+test "reads spend in the OpenRouter key's budget period" {
+    let reading = decode("openrouter", "OpenRouter", 1, "{\"data\":{\"limit\":10,\"usage\":25,\"limit_reset\":\"weekly\",\"usage_weekly\":2.5}}")?
+    assert reading.spent == .Some(2.5)
+    assert reading.budget == .Some(10.0)
+}
+
+test "rejects unsafe bearer header values" {
+    assert valid_token("test.a_B-8")
+    assert !valid_token("bad\nheader")
+    assert !valid_token("")
+}
+
+test "reads Claude status line without sending a request" {
+    let reading = decode("claude-statusline", "Claude", 1767225600000, "{\"rate_limits\":{\"seven_day\":{\"used_percentage\":12.5,\"resets_at\":1767571200}}}")?
+    assert reading.percent == .Some(12.5)
+}
+
+test "reads Codex app server weekly window" {
+    let reading = decode("codex-cli", "Codex", 1767225600000, "{\"result\":{\"rateLimits\":{\"primary\":{\"windowDurationMins\":300,\"usedPercent\":99},\"secondary\":{\"windowDurationMins\":10080,\"usedPercent\":23,\"resetsAt\":1767571200}}}}")?
+    assert reading.percent == .Some(23.0)
+}
+
+test "uses the Claude SDK account-wide window and not a per-model or five-hour limit" {
+    let reading = decode("claude-cli", "Claude", 1767225600000, "{\"response\":{\"response\":{\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":99},\"seven_day\":{\"utilization\":6,\"utilization_precise\":5.1,\"resets_at\":\"2026-01-05T00:00:00+00:00\"}}}}}")?
+    assert reading.percent == .Some(6.0)
+    assert reading.resets == .Some(1767571200000)
+}
+
+test "only explicit authentication failures request sign-in" {
+    assert classify("401 Unauthorized") is .Login
+    assert classify("HTTP 429") is .Limited
+    assert classify("connection failed") is .Network
+    assert classify("no weekly quota returned") is .Unavailable
+}
