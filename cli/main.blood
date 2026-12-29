@@ -117,11 +117,16 @@ priv fn valid_token(token: str) -> bool {
     true
 }
 
-priv fn fetch(url: str, token: str, claude: bool) -> std.bytes.Bytes needs { std.sys.Process } fails { BadProbe, std.sys.IoError } {
+priv fn fetch(url: str, token: str, claude: bool) -> std.bytes.Bytes needs { std.sys.Env, std.sys.Process } fails { BadProbe, std.sys.IoError } {
     let cmd = std.sys.command("curl")
+    cmd.env = .Some([])
+    if std.os.target() is .Windows {
+        let .Some(root) = std.sys.Env.var("SystemRoot") else { fail .Unavailable }
+        cmd.program = std.path.join(root, "System32/curl.exe")
+        cmd.env = .Some(["SystemRoot=$root"])
+    }
     // Use platform TLS, no .curlrc, no redirect following, and keep credentials out of argv.
     cmd.args = ["--disable", "--proto", "=https", "--silent", "--fail", "--write-out", "%{onerror}%{response_code}", "--connect-timeout", "5", "--max-time", "12", "--max-filesize", "65536", "--header", "@-", "--", url.clone()]
-    cmd.env = .Some([])
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true, detached: false })?
     let headers = if claude {
         "Authorization: Bearer $token\nanthropic-beta: oauth-2025-04-20\n"
@@ -225,8 +230,8 @@ priv fn claude_usage(mut child: std.sys.IoChild) -> str fails { BadProbe, std.sy
 
 priv fn local_cli(claude: bool) -> str needs { std.sys.Env, std.sys.Process } fails { BadProbe, std.sys.IoError, std.json.Bad, std.Malformed } {
     let executable = if claude {
-        std.sys.Env.var("ROAM_USAGE_CLAUDE_CLI") ?? (std.sys.Env.var("USAGE_PROBE_CLAUDE_CLI") ?? "claude")
-    } else { std.sys.Env.var("ROAM_USAGE_CODEX_CLI") ?? (std.sys.Env.var("USAGE_PROBE_CODEX_CLI") ?? "codex") }
+        std.sys.Env.var("ROAM_USAGE_CLAUDE_CLI") ?? (std.sys.Env.var("USAGE_PROBE_CLAUDE_CLI") ?? (if std.os.target() is .Windows { "claude.exe" } else { "claude" }))
+    } else { std.sys.Env.var("ROAM_USAGE_CODEX_CLI") ?? (std.sys.Env.var("USAGE_PROBE_CODEX_CLI") ?? (if std.os.target() is .Windows { "codex.exe" } else { "codex" })) }
     let cmd = std.sys.command(executable)
     cmd.args = if claude {
         ["--safe-mode", "--strict-mcp-config", "--no-chrome", "--tools", "", "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "-p"]

@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import pkg from './package.json' with {type:'json'};
+import plugin from '../../roam-plugins/usage-metrics/package.json' with {type:'json'};
+import { host, readCore, runNpm, stamp, suffix, targets } from './release-lib.mjs';
 
-const [tar, tgz] = process.argv.slice(2).map(p => resolve(p));
+const paths = process.argv.slice(2).map(p => resolve(p));
+const tar = paths.find(p => p.endsWith('.tar.gz'));
+const [tgz, pluginTgz] = paths.filter(p => p.endsWith('.tgz'));
+assert.ok(tar || tgz);
+const windows = process.platform === 'win32';
 const cwd = mkdtempSync(join(tmpdir(), 'roam-release-'));
 try {
   const fake = join(cwd, 'tools');
@@ -16,18 +22,44 @@ try {
   const sentinel = 'PRIVATE_ACCOUNT_SENTINEL';
   script('claude', `[ "$*" = 'auth status --json' ] || exit 2\necho '{"loggedIn":true,"authMethod":"claude.ai","email":"${sentinel}"}'`);
   script('codex', `echo '${sentinel}' >&2\necho 'Not logged in' >&2\nexit 1`);
-  const env = { HOME: cwd, PATH: `${fake}:${process.env.PATH}`, OPENROUTER_API_KEY:sentinel };
+  const env = { HOME: cwd, PATH: `${fake}${delimiter}${process.env.PATH}`, OPENROUTER_API_KEY:sentinel };
+  if (windows) Object.assign(env, {
+    SystemRoot: process.env.SystemRoot, USERPROFILE: cwd, APPDATA: cwd, LOCALAPPDATA: cwd, TEMP: cwd, TMP: cwd,
+    ROAM_USAGE_CLAUDE_CLI: join(fake,'claude.exe'), ROAM_USAGE_CODEX_CLI: join(fake,'codex.exe'),
+  });
   const run = (cmd, args) => execFileSync(cmd, args, {cwd, env, encoding:'utf8'});
-  run('tar', ['-xzf', tar]);
-  run('npm', ['install','--prefix',cwd,'--offline','--ignore-scripts','--no-audit','--no-fund',tgz]);
+  if (tar) run('tar', ['-xzf', tar]);
+  const modules = join(cwd,'node_modules');
+  const npmBin = join(modules,pkg.name,'bin');
+  if (tgz) {
+    const args = ['install','--prefix',cwd,'--offline','--ignore-scripts','--legacy-peer-deps','--no-audit','--no-fund',tgz];
+    if (pluginTgz) args.push(pluginTgz);
+    runNpm(args, {cwd, env});
+    for (const manifest of pluginTgz ? [pkg, plugin] : [pkg]) {
+      const installed = JSON.parse(readFileSync(join(modules,manifest.name,'package.json'),'utf8'));
+      assert.equal(installed.version,manifest.version);
+      assert.ok(!installed.private);
+    }
+  }
+  if (pluginTgz) {
+    const root = join(modules,plugin.name);
+    assert.equal(JSON.parse(readFileSync(join(root,'plugin.json'),'utf8')).version,plugin.version);
+    for (const target of targets) {
+      const probe = join(root,'bin',target,'roam-usage'+suffix(target));
+      const data = readCore(probe,target);
+      assert.ok(data.equals(readFileSync(join(npmBin,target,'roam-usage-core'+suffix(target)))));
+      if (target === host) assert.equal(run(probe,['--version']).trim(), stamp);
+    }
+  }
   const history = join(cwd,'.pi/agent/sessions');
   mkdirSync(history,{recursive:true});
   writeFileSync(join(history,'fixture.jsonl'), JSON.stringify({type:'message',timestamp:1700000000000,message:{role:'assistant',content:sentinel,usage:{input:10,output:2}}})+'\n');
-  const standalone = join(cwd, `roam-usage-v${pkg.version}-linux-x64`, 'roam-usage');
-  const npm = join(cwd, 'node_modules/.bin/roam-usage');
-  for (const exe of [npm, standalone]) {
+  const standalone = join(cwd, `roam-usage-v${pkg.version}-${host}`, 'roam-usage'+suffix(host));
+  const npm = windows ? join(npmBin,'roam-usage.mjs') : join(modules,'.bin/roam-usage');
+  for (const exe of [tgz && npm, tar && standalone].filter(Boolean)) {
     function invoke(args, code = 0, input = '') {
-      const proc = spawnSync(exe,args,{env,cwd,input,timeout:15000,encoding:'utf8'});
+      const node = windows && exe === npm;
+      const proc = spawnSync(node ? process.execPath : exe,node ? [exe,...args] : args,{env,cwd,input,timeout:15000,encoding:'utf8'});
       assert.equal(proc.error, undefined);
       assert.equal(proc.status, code, `${args}: ${proc.stderr}`);
       assert.ok(!(proc.stdout + proc.stderr).includes(sentinel));
@@ -42,20 +74,22 @@ try {
     }
     invoke(['bad-command'],2); invoke(['export','--bogus'],2); invoke(['doctor','--bad'],2);
     const result = JSON.parse(invoke(['doctor','--json']));
-    assert.equal(result.collector,'installed'); assert.equal(result.claude,'signed in'); assert.equal(result.codex,'sign in with ChatGPT');
-    assert.match(invoke(['doctor']),/codex login/);
+    assert.equal(result.collector,'installed');
+    assert.equal(result.claude,windows ? 'not installed' : 'signed in');
+    assert.equal(result.codex,windows ? 'not installed' : 'sign in with ChatGPT');
+    assert.match(invoke(['doctor']),windows ? /not installed/ : /codex login/);
     const reading = invoke(['claude-statusline'],0,JSON.stringify({rate_limits:{seven_day:{used_percentage:13,resets_at:Math.floor(Date.now()/1000)+3600}}}));
     assert.equal(JSON.parse(reading).percent,13);
     const file = join(cwd,exe===npm?'npm.gz':'native.gz');
     assert.equal(invoke(['export','--all','-o',file]),'');
     assert.ok(!gunzipSync(readFileSync(file)).toString().includes(sentinel));
     assert.equal(JSON.parse(invoke(['inspect',file])).tokens,12);
-    assert.equal(JSON.parse(run(exe===npm?standalone:npm,['validate',file])).records,1);
+    assert.equal(JSON.parse(tar && tgz && !windows ? run(exe===npm?standalone:npm,['validate',file]) : invoke(['validate',file])).records,1);
     invoke(['validate','not-a-file'],1);
-    const core = exe === npm ? join(cwd,'node_modules',pkg.name,'bin','roam-usage-core') : standalone+'-core';
+    const core = exe === npm ? join(npmBin,host,'roam-usage-core'+suffix(host)) : join(dirname(standalone),'roam-usage-core'+suffix(host));
     renameSync(core,core+'.off');
     assert.equal(JSON.parse(invoke(['doctor','--json'],1)).collector,'unavailable');
     renameSync(core+'.off',core);
   }
-  console.log('Passed: isolated npm and standalone installs, help, redaction, doctor, quota and cross-format history');
+  console.log('Passed isolated smoke:', paths.join(', '));
 } finally { rmSync(cwd,{recursive:true,force:true}); }

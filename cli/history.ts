@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { expandHome } from "../../roam-plugins/usage-metrics/logs.ts";
 import { readPortable, writePortable } from "../../roam-plugins/usage-metrics/portable.ts";
 import { DEFAULT_PATHS, EXPORT_DIR, type Source } from "../../roam-plugins/usage-metrics/sources.ts";
 
@@ -43,7 +44,7 @@ async function main() {
   const sources: Source[] = [];
   for (const h of selected) {
     const dir = v.directory ?? DEFAULT_PATHS[h];
-    const path = dir.startsWith("~/") ? resolve(home, dir.slice(2)) : resolve(dir);
+    const path = resolve(expandHome(home, dir));
     try {
       if (!(await stat(path)).isDirectory()) throw new Error("Expected a directory");
       sources.push({ harness: h, path });

@@ -46,7 +46,11 @@ The check reads recent JSONL tails only (up to 5,000 entries, eight nested level
 
 ## Managed collection on the Pi server
 
-From the repository root, run `bun run pack:roam-usage` with Blood 0.0.26 on PATH (or `BLOOD` pointing to its binary). This builds the current platform's executable and checksum under `bin/` and stages the npm tarball. For a directory install only, `node roam-plugins/usage-metrics/bundle-probe.mjs` suffices. Build before installing/applying. No npm lifecycle scripts, compiler or global CLI install are needed on a Pi using a built tarball. Verified on Linux x64 with system curl. No compatible executable or failed checksum? Session reports, passive and manual readings still work.
+From the repository root, run `bun run pack:roam-usage` with Blood 0.0.26 on PATH (or `BLOOD` pointing to its binary). This builds the current platform's executable and checksum under `bin/` and stages the npm tarball. For a directory install only, `node roam-plugins/usage-metrics/bundle-probe.mjs` suffices. Build before installing/applying. No npm lifecycle scripts, compiler or global CLI install are needed on a Pi using a built tarball. Universal npm builds include the Linux x64 glibc, Apple Silicon macOS and experimental Windows x64 collectors. Verified locally on Linux x64 with system curl.
+
+On Windows the collector ignores `credentials.json` and does not install a POSIX status-line bridge. Opt in with `ROAM_USAGE_USE_CLAUDE_CLI=1` or `ROAM_USAGE_USE_CODEX_CLI=1` in the server environment, with signed-in native `.exe` clients on PATH. Private archive uploads are disabled on Windows servers because POSIX permissions cannot verify Windows ACLs. Use local session directories, or export to a Pi on Linux or macOS instead.
+
+No compatible executable or failed checksum? Session reports, passive and manual readings still work.
 
 On activation Roam installs the checked executable privately under `usage-metrics` in the Pi **state** directory (`pi-roam paths`). The server starts its own collection loop, no cron or external daemon. In **Your settings → Usage Metrics → Automatic collection**, owners can select 15/30/60/120 minutes (default 120), turn off scheduled checks, or refresh now. Status and readings are shared by owners of that Pi. The schedule and latest validated readings survive restarts. A failed request can retain an earlier reading; check its timestamp and provider status. Disabling the plugin stops the polling routine but leaves the private files in place.
 

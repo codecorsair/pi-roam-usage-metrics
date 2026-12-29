@@ -38,7 +38,7 @@ test("scan deduplicates streamed records, excludes linked files, and returns agg
   await add("Pi", [assistant]);
   await add("OMP", [assistant, { type: "model_usage", usage: { totalTokens: 300 } }]);
   await writeFile(join(home, "outside"), JSON.stringify({ ...claude, requestId: "other", timestamp }));
-  await symlink(join(home, "outside"), join(folder, "link.jsonl"));
+  if (process.platform !== "win32") await symlink(join(home, "outside"), join(folder, "link.jsonl"));
   assert.equal((await checkSource(home, "~/missing")).status, "missing");
   assert.equal((await checkSource(home, "~/")).status, "invalid");
   assert.equal((await checkSource(home, folder)).status, "ok");
@@ -88,4 +88,15 @@ test("a usage export works in any explicitly configured directory", async (t) =>
   assert.equal((await scanLogs(home, [], now, "All time")).items.length, 0);
   const result = await scanLogs(home, [{ harness: "Pi", path: "~/old-history" }], now, "All time");
   assert.equal(result.items[0]?.report.counts.total, 5);
+});
+
+test("home aliases cannot turn a scan into a home-directory scan", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "usage-paths-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const home = join(dir, "real home"), alias = join(dir, "linked home");
+  await mkdir(join(home, "logs"), { recursive: true });
+  await symlink(home, alias, process.platform === "win32" ? "junction" : "dir");
+  assert.equal((await checkSource(alias, "~/")).status, "invalid");
+  assert.equal((await checkSource(alias, join("~", "logs"))).status, "ok");
+  assert.equal((await checkSource(alias, home)).status, "invalid");
 });

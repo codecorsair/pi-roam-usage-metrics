@@ -33,7 +33,7 @@ test("passive scan keeps folders separate and reconstructs forecasts without ret
   for (const dir of ["a", "b"]) await mkdir(join(home, dir));
   await writeFile(join(home, "a", "session.jsonl"), [codex(35), codex(25, now - 8 * HOUR), codex(35), { content: "private" }].map((e) => JSON.stringify(e)).join("\n"));
   await writeFile(join(home, "b", "usage.jsonl"), JSON.stringify({ type: "quota-export-v1", harness: "Codex", timestamp: now, percent: 90, resets: reset }));
-  await symlink(join(home, "b", "usage.jsonl"), join(home, "a", "linked.jsonl"));
+  if (process.platform !== "win32") await symlink(join(home, "b", "usage.jsonl"), join(home, "a", "linked.jsonl"));
   const result = await passivePlans(home, [{ harness: "Codex", path: "~/a" }, { harness: "Codex", path: "~/b" }], now);
   assert.equal(result.partial, false);
   assert.deepEqual(result.plans.map((p) => p.samples.map((s) => s.percent)), [[25, 35], [90]]);

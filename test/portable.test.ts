@@ -34,7 +34,7 @@ test("portable exports deduplicate, omit private fields and never overwrite", as
   assert.equal(summary.tokens, 32);
   assert.equal(summary.unkeyed, 0);
   assert.equal(rows[0]?.project, "folder");
-  assert.equal((await stat(options.output)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal((await stat(options.output)).mode & 0o777, 0o600);
   const bytes = await readFile(options.output);
   assert.doesNotMatch(gunzipSync(bytes).toString(), /private/);
   await assert.rejects(writePortable(options), { code: "EEXIST" });

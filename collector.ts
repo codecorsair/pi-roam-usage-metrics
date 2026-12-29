@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { setTimeout as wait } from "node:timers/promises";
 import { homedir } from "node:os";
 import { failureKind, failureLabel, initialCheck, parseCheck, type Check } from "./health.ts";
-import { localCLI, claudeBridge } from "./local-cli.ts";
+import { localCLI, claudeBridge, windows, childEnv, systemPath, probeName } from "./local-cli.ts";
 import { importReading, parseMeters, type Meter } from "./model.ts";
 
 const exec = promisify(execFile);
@@ -16,7 +16,6 @@ const providers = [
   { id: "codex", key: "ROAM_USAGE_CODEX_TOKEN", name: "Codex weekly", provider: "openai-codex" },
   { id: "openrouter", key: "ROAM_USAGE_OPENROUTER_KEY", name: "OpenRouter key", provider: "openrouter" },
 ] as const;
-const path = "/usr/bin:/bin:/usr/local/bin";
 const intervals = [0, 15, 30, 60, 120];
 const version = "roam-usage 0.1.0";
 async function atomic(file: string, data: string | Buffer, mode = 0o600) {
@@ -31,17 +30,22 @@ export async function installProbe(source: string, dir: string, signal?: AbortSi
   const data = await readFile(source);
   const hash = createHash("sha256").update(data).digest("hex");
   if (hash !== (await readFile(`${source}.sha256`, "utf8")).trim()) throw new Error("Probe checksum mismatch");
-  const binary = join(dir, "roam-usage");
+  const binary = join(dir, probeName);
   await atomic(binary, data, 0o700);
-  const options = { env: { PATH: path }, timeout: 4000, maxBuffer: 8192, signal };
+  const options = { env: childEnv(systemPath), windowsHide: true, timeout: 4000, maxBuffer: 8192, signal };
   const result = await exec(binary, ["--version"], options);
   if (result.stdout.trim() !== version) throw new Error("Unexpected probe version");
-  await exec("curl", ["--disable", "--version"], options);
+  await exec(windows ? join(systemPath, "curl.exe") : "curl", ["--disable", "--version"], options);
   return binary;
 }
 
 // Optional, explicitly provisioned probe credentials. Never inspect harness or Roam credential stores.
 async function credentials(dir: string): Promise<Record<string, unknown>> {
+  // POSIX mode bits and O_NOFOLLOW cannot establish a private file on Windows.
+  if (windows) return {
+    USE_CODEX_CLI: process.env.ROAM_USAGE_USE_CODEX_CLI === "1",
+    USE_CLAUDE_CLI: process.env.ROAM_USAGE_USE_CLAUDE_CLI === "1",
+  };
   const file = await open(join(dir, "credentials.json"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     .catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
   if (!file) return {};
@@ -59,7 +63,7 @@ function credential(config: Record<string, unknown>, key: string) {
   return config[key] ?? config[previous] ?? process.env[key] ?? process.env[previous];
 }
 
-export function createCollector(dir: string, binarySource: string, curlPath = path, home = homedir()) {
+export function createCollector(dir: string, binarySource: string, curlPath = systemPath, home = homedir()) {
   const stateFile = join(dir, "collector.json");
   let minutes = 120, last = 0, health = "Starting", binary = "";
   let statuses: string[] = providers.map(() => "Not checked");
@@ -95,7 +99,7 @@ export function createCollector(dir: string, binarySource: string, curlPath = pa
         } else {
           if (typeof secret !== "string" || !/^[!-~]{1,8192}$/.test(secret)) throw new Error();
           const variable = id === "openrouter" ? "OPENROUTER_API_KEY" : key;
-          const { stdout } = await exec(binary, [id, name], { env: { PATH: curlPath, [variable]: secret },
+          const { stdout } = await exec(binary, [id, name], { windowsHide: true, env: { ...childEnv(curlPath), [variable]: secret },
             timeout: 20_000, signal: lifetime, maxBuffer: 4096 });
           data = JSON.parse(stdout);
         }
@@ -158,10 +162,12 @@ export function createCollector(dir: string, binarySource: string, curlPath = pa
           if (Number.isSafeInteger(data.last) && data.last <= Date.now()) last = data.last;
         }
         binary = await installProbe(binarySource, dir, signal);
-        const bridge = join(dir, "claude-statusline");
-        await atomic(bridge, claudeBridge, 0o700);
-        const command = "'" + bridge.replaceAll("'", "'\\''") + "'";
-        await atomic(join(dir, "claude-usage.json"), JSON.stringify({ statusLine: { type: "command", command } }));
+        if (!windows) {
+          const bridge = join(dir, "claude-statusline");
+          await atomic(bridge, claudeBridge, 0o700);
+          const command = "'" + bridge.replaceAll("'", "'\\''") + "'";
+          await atomic(join(dir, "claude-usage.json"), JSON.stringify({ statusLine: { type: "command", command } }));
+        }
         health = version;
         const available = await credentials(dir).catch(() => undefined);
         if (!available) health = "Check private collector files and permissions";

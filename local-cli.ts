@@ -1,12 +1,31 @@
 import { type Check, failureKind } from "./health.ts";
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, stat } from "node:fs/promises";
 import { constants } from "node:fs";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-const path = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin";
+export const windows = process.platform === "win32";
+export const probeName = windows ? "roam-usage.exe" : "roam-usage";
+const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+export const systemPath = !windows ? "/usr/bin:/bin:/usr/local/bin"
+  : systemRoot && isAbsolute(systemRoot) ? join(systemRoot, "System32") : "";
+
+// Allowlist OS settings rather than forwarding the server's secrets or runtime flags.
+export function childEnv(path: string, home?: string) {
+  const env: NodeJS.ProcessEnv = { PATH: path };
+  if (home) env.HOME = home;
+  if (windows) {
+    if (!systemPath) throw new Error("Windows system directory unavailable");
+    env.SystemRoot = systemRoot;
+    if (home) {
+      env.USERPROFILE = home;
+      for (const key of ["APPDATA", "LOCALAPPDATA", "TEMP", "TMP"]) env[key] = process.env[key];
+    }
+  }
+  return env;
+}
 
 // The text form can report an earlier date than loginExpiresAt. Never retain the account line.
 export function renewalDate(expires: number, text: string) {
@@ -26,12 +45,15 @@ function loginFailure(error: unknown, claude: boolean) {
 
 // Only an OS-side opt-in enables CLI calls. Neither commands nor arguments come from a page.
 export async function localCLI(home: string, dir: string, binary: string, id: "claude" | "codex", check: Check, signal?: AbortSignal) {
-  const env = { HOME: home, PATH: path };
-  const options = { env, cwd: dir, timeout: 6000, maxBuffer: 8192, signal };
+  const folders = windows
+    ? [systemPath, ...(process.env.PATH ?? "").split(delimiter).filter(isAbsolute)]
+    : ["/usr/local/bin", "/usr/bin", "/bin", "/opt/homebrew/bin"];
+  const env = childEnv(folders.join(delimiter), home);
+  const options = { env, windowsHide: true, cwd: dir, timeout: 6000, maxBuffer: 8192, signal };
   let cli: string | undefined;
-  for (const folder of [join(home, ".local/bin"), join(home, ".bun/bin"), ...path.split(":")]) {
-    const candidate = join(folder, id);
-    if (await access(candidate, constants.X_OK).then(() => true, () => false)) { cli = candidate; break; }
+  for (const folder of [join(home, ".local/bin"), join(home, ".bun/bin"), ...folders]) {
+    const candidate = join(folder, windows ? `${id}.exe` : id);
+    if (await access(candidate, constants.X_OK).then(() => stat(candidate)).then(s => s.isFile(), () => false)) { cli = candidate; break; }
   }
   if (!cli) { check.kind = "missing"; return { status: "CLI not installed" }; }
   if (id === "codex") {
@@ -75,7 +97,7 @@ export async function localCLI(home: string, dir: string, binary: string, id: "c
   } catch (error) {
     // Older clients may not implement get_usage. Keep a manually enabled status line as fallback.
     signal?.throwIfAborted();
-    if (failureKind(error, true) !== "failed") throw error;
+    if (windows || failureKind(error, true) !== "failed") throw error;
     const line = await readFile(join(dir, "claude-weekly.json"), "utf8").catch(() => undefined);
     if (!line) throw error;
     const data = JSON.parse(line);

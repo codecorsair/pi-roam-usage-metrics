@@ -7,10 +7,10 @@
   "type": "module",
   "keywords": ["cli", "usage", "tokens", "claude-code", "codex", "pi-roam"],
   "bin": {"roam-usage": "bin/roam-usage.mjs"},
-  "files": ["bin/roam-usage.mjs", "bin/roam-usage-core", "media/*.png", "notices/"],
-  "os": ["linux"],
-  "cpu": ["x64"],
-  "libc": ["glibc"],
+  "files": ["bin/", "media/*.png", "notices/"],
+  "os": ["linux", "darwin", "win32"],
+  "cpu": ["x64", "arm64"],
   "engines": {"node": ">=22.19.0"},
-  "publishConfig": {"access": "public", "registry": "https://registry.npmjs.org/"}
+  "publishConfig": {"access": "public", "registry": "https://registry.npmjs.org/"},
+  "repository": {"type": "git", "url": "git+https://github.com/codecorsair/pi-roam-releases.git"}
 }

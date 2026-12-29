@@ -1,15 +1,37 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, open, opendir, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, join, parse, resolve } from "node:path";
+import { type FileHandle, lstat, open, opendir, realpath, stat } from "node:fs/promises";
+import { basename, isAbsolute, join, parse, relative, resolve } from "node:path";
 import type { Source } from "./sources.ts";
 import { track, type Range, type Counts } from "./model.ts";
 
-export async function directory(home: string, path: string) {
-  if ((!path.startsWith("~/") && !isAbsolute(path)) || path.includes("\0")) return { status: "invalid" } as const;
+// Windows has no O_NOFOLLOW. For ordinary log and archive reads, reject links
+// before opening and verify file identity afterwards. Never use this for credentials.
+export async function openRegular(path: string) {
+  if (process.platform !== "win32") return open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const before = await lstat(path, { bigint: true });
+  if (!before.isFile()) throw new Error("Expected a regular file");
+  const file = await open(path, "r");
   try {
-    const root = await realpath(path.startsWith("~/") ? resolve(home, path.slice(2)) : path);
-    if (root === parse(root).root || root === home || !(await stat(root)).isDirectory()) return { status: "invalid" } as const;
+    const after = await file.stat({ bigint: true });
+    if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino) throw new Error("File changed");
+    return file;
+  } catch (error) { await file.close(); throw error; }
+}
+
+export function expandHome(home: string, path: string) {
+  return path.startsWith("~/") || (process.platform === "win32" && path.startsWith("~\\"))
+    ? resolve(home, path.slice(2)) : path;
+}
+
+export async function directory(home: string, path: string) {
+  const candidate = expandHome(home, path);
+  if (!isAbsolute(candidate) || candidate.includes("\0") ||
+      (process.platform === "win32" && !/^[a-z]:[\\/]/i.test(candidate))) return { status: "invalid" } as const;
+  try {
+    const root = await realpath(candidate);
+    const user = await realpath(home).catch(() => home);
+    if (root === parse(root).root || !relative(user, root) || !(await stat(root)).isDirectory()) return { status: "invalid" } as const;
     const handle = await opendir(root);
     await handle.close();
     return { status: "ok", root } as const;
@@ -138,7 +160,7 @@ export async function visitLogs(home: string, sources: Source[], now: number, vi
         if (!item.isFile() || (!legacy && !item.name.endsWith(".jsonl"))) continue;
         if (agy && !["usage.jsonl", "transcript.jsonl"].includes(item.name)) continue;
         if (harness === "Meta Muse Code" && !["usage.jsonl", "session.jsonl"].includes(item.name)) continue;
-        const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const handle = await openRegular(file);
         try {
           const stat = await handle.stat();
           if (!stat.isFile() || stat.size > 128 * 1024 ** 2) { skipped++; continue; }
@@ -181,7 +203,7 @@ export async function scanLogs(home: string, sources: Source[], now: number, ran
   const stats = await visitLogs(home, sources, now, (harness, usage) => {
     const id = `${harness}:${usage.cwd}`;
     if (!projects.has(id) && projects.size >= 1000) return false;
-    const name = basename(usage.cwd) || "No project";
+    const name = basename(usage.cwd.replaceAll("\\", "/")) || "No project";
     // A positional ID changes when another directory is inserted or the traversal order changes.
     const group = projects.get(id) ?? { project: {
       id: `logs-${createHash("sha256").update(id).digest("hex")}`, name: hideNames ? "" : `${name} · ${harness}`,

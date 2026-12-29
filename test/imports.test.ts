@@ -29,7 +29,7 @@ async function setup(t: TestContext) {
   return { home, dir, store, upload, bytes };
 }
 
-test("preview stays private, save publishes sanitized sources, and replacements are atomic", async (t) => {
+test("preview stays private, save publishes sanitized sources, and replacements are atomic", { skip: process.platform === "win32" }, async (t) => {
   const { home, dir, store, upload } = await setup(t);
   const first = await upload();
   await assert.rejects(store.save(first));
@@ -66,7 +66,7 @@ test("preview stays private, save publishes sanitized sources, and replacements 
   assert.deepEqual(await readdir(dir), ["index.json"]);
 });
 
-test("rejects corruption and invalid chunks, bounds uploads, and cleans abandoned files", async (t) => {
+test("rejects corruption and invalid chunks, bounds uploads, and cleans abandoned files", { skip: process.platform === "win32" }, async (t) => {
   const { dir, store, upload, bytes, home } = await setup(t);
   const broken = await upload(bytes.subarray(0, -4));
   await assert.rejects(store.preview(broken));
@@ -88,7 +88,7 @@ test("rejects corruption and invalid chunks, bounds uploads, and cleans abandone
   await assert.rejects(createImports(link).start());
 });
 
-test("overlapping live directories and imported snapshots count stable IDs once", async (t) => {
+test("overlapping live directories and imported snapshots count stable IDs once", { skip: process.platform === "win32" }, async (t) => {
   const { home, store } = await setup(t);
   const path = join(home, "keyed");
   await mkdir(path);
@@ -106,4 +106,14 @@ test("overlapping live directories and imported snapshots count stable IDs once"
     await visitLogs(home, sources, Date.now(), (_, row) => { total += row.counts.total; return true; });
     assert.equal(total, 15);
   }
+});
+
+test("Windows disables private uploads without disabling directory scans", { skip: process.platform !== "win32" }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "usage-import-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const store = createImports(join(home, "private"));
+  assert.deepEqual(await store.sources(), []);
+  assert.deepEqual(await store.list(), { items: [] });
+  await assert.rejects(store.start(), /unavailable on Windows/);
+  assert.deepEqual(await readdir(home), []);
 });

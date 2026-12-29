@@ -1,5 +1,5 @@
-import { constants } from "node:fs";
-import { open, readdir } from "node:fs/promises";
+import { openRegular } from "./logs.ts";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { importReading, type Meter } from "./model.ts";
 
@@ -18,7 +18,7 @@ export async function readSnapshots(directory: string, now: number) {
   const readings: { at: number; data: unknown }[] = [];
   for (const name of names.slice(-MAX_FILES)) {
     try {
-      const file = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const file = await openRegular(join(directory, name));
       try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > MAX_BYTES) { rejected = true; continue; }

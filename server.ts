@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { pluginFile } from "@earendil-works/chord/plugins";
+import { probeName } from "./local-cli.ts";
 import { createCollector } from "./collector.ts";
 import { usagePlugin } from "./plugin.ts";
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
@@ -26,7 +27,7 @@ export default defineFacet((host, facet) => {
   }, { admit: admitOwner });
   let collector: ReturnType<typeof createCollector> | undefined;
   function getCollector(stateDir: string) {
-    return collector ??= createCollector(join(stateDir, "usage-metrics"), pluginFile(`bin/${process.platform}-${process.arch}/roam-usage`));
+    return collector ??= createCollector(join(stateDir, "usage-metrics"), pluginFile(`bin/${process.platform}-${process.arch}/${probeName}`));
   }
   contribute(host, usagePlugin.id("collection"), (self) => {
     const runtime = self.registry(ServerRuntime);

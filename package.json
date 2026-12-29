@@ -17,5 +17,22 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "typescript": "^6.0.0"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codecorsair/pi-roam-releases.git"
+  },
+  "license": "MIT",
+  "keywords": [
+    "pi-roam-plugin",
+    "usage",
+    "tokens",
+    "claude-code",
+    "codex"
+  ],
+  "description": "Track quota pace and break down Roam session usage by project."
 }

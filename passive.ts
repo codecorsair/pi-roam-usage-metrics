@@ -1,7 +1,6 @@
-import { constants } from "node:fs";
-import { open, opendir, lstat } from "node:fs/promises";
+import { opendir, lstat } from "node:fs/promises";
 import { join } from "node:path";
-import { directory } from "./logs.ts";
+import { directory, openRegular } from "./logs.ts";
 import { DAY, type Plan, updatePlan } from "./model.ts";
 import type { Source } from "./sources.ts";
 
@@ -73,7 +72,7 @@ export async function passivePlans(home: string, sources: Source[], now: number,
       signal?.throwIfAborted();
       if (!remaining) break;
       try {
-        const handle = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const handle = await openRegular(file.path);
         try {
           const stat = await handle.stat();
           if (!stat.isFile()) continue;

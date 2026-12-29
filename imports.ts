@@ -51,6 +51,9 @@ async function extract(path: string, target: string) {
 // One instance per Pi state directory. Serialize uploads and index edits; readers see
 // only immutable folders published via atomic replacement of the private index.
 export function createImports(dir: string) {
+  // Node mode bits cannot verify Windows ACLs. Do not touch import storage at all
+  // there; keep directory scans and the empty archive list available independently.
+  const disabled = process.platform === "win32";
   const root = resolve(dir);
   const index = join(root, "index.json");
   const pending = new Map<string, Upload>();
@@ -62,6 +65,7 @@ export function createImports(dir: string) {
   function run<T>(task: () => Promise<T>): Promise<T> {
     const result = queue.then(async () => {
       try {
+        requireValid(!disabled, "Usage import: private upload storage is unavailable on Windows.");
         if (!initialized) {
           await mkdir(root, { recursive: true, mode: 0o700 });
           const stat = await lstat(root);
@@ -133,7 +137,7 @@ export function createImports(dir: string) {
       Math.max(1, current.seen + ttl - Date.now())).unref();
   }
   return {
-    list: (_params: object = {}) => run(async () => items(await load())),
+    list: (_params: object = {}) => disabled ? Promise.resolve(items([])) : run(async () => items(await load())),
     start: (_params: object = {}) => run(async () => {
       await expire();
       requireValid(pending.size < 3, "Usage import: finish or cancel an existing upload first.");
@@ -195,7 +199,7 @@ export function createImports(dir: string) {
       return items(next);
     }),
     cancel: ({ id }: { id: string }) => run(async () => { await discard(id); return {}; }),
-    sources: () => run(async (): Promise<Source[]> => (await load()).flatMap(({ item }) => item.enabled
+    sources: () => disabled ? Promise.resolve<Source[]>([]) : run(async (): Promise<Source[]> => (await load()).flatMap(({ item }) => item.enabled
       ? item.harnesses.map((harness) => ({ harness: harness as Source["harness"], path: harnessDir(folder(item.id), harness) })) : [])),
   };
 }

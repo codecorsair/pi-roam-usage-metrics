@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { authNotice, initialCheck, isStale } from "../health.ts";
-import { renewalDate } from "../local-cli.ts";
+import { renewalDate, childEnv, probeName, systemPath } from "../local-cli.ts";
 import { createCollector, installProbe } from "../collector.ts";
 
-const source = fileURLToPath(new URL(`../bin/${process.platform}-${process.arch}/roam-usage`, import.meta.url));
+const source = fileURLToPath(new URL(`../bin/${process.platform}-${process.arch}/${probeName}`, import.meta.url));
 
 test("refuses to launch a modified binary", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "usage-integrity-"));
@@ -22,7 +22,7 @@ test("refuses to launch a modified binary", async (t) => {
 });
 
 test("real Blood binary collects all providers via mock curl, preserves last success, and stops", {
-  skip: !existsSync(source) && "Run node bundle-probe.mjs for the native integration test", timeout: 15000,
+  skip: process.platform === "win32" || !existsSync(source) && "Run node bundle-probe.mjs for the native integration test", timeout: 15000,
 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "usage-collector-"));
   const cancel = new AbortController();
@@ -70,7 +70,7 @@ esac\n`, {mode:0o700});
 });
 
 test("local clients use the Codex rate-limit RPC and Claude SDK control requests without a prompt", {
-  skip: !existsSync(source) && "Bundle the probe first", timeout: 15000,
+  skip: process.platform === "win32" || !existsSync(source) && "Bundle the probe first", timeout: 15000,
 }, async (t) => {
   const home = await mkdtemp(join(tmpdir(), "local-collector-"));
   const bin = join(home, ".local/bin");
@@ -145,4 +145,10 @@ test("renewal reminder uses the early date, not the last possible expiration", (
   assert.equal(authNotice(check, expires), "Sign in again");
   assert.equal(renewalDate(expires, "unknown"), expires);
   assert.equal(authNotice(initialCheck("codex"), expires), undefined);
+});
+
+test("collector uses the native probe and passes only OS settings", () => {
+  const win = process.platform === "win32";
+  assert.equal(probeName, win ? "roam-usage.exe" : "roam-usage");
+  assert.deepEqual(Object.keys(childEnv(systemPath)).sort(), win ? ["PATH", "SystemRoot"] : ["PATH"]);
 });

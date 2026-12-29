@@ -112,4 +112,3 @@ export function MeterEditor({ meters, save }: { meters: Meter[]; save: (meters: 
     {error && <p role="alert">{error}</p>}
   </section>;
 }
-

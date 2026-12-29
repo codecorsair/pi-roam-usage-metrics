@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { constants, createReadStream, createWriteStream, writeSync } from "node:fs";
+import { createReadStream, createWriteStream, writeSync } from "node:fs";
 import { link, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { formatAlias } from "./aliases.ts";
-import { visitLogs } from "./logs.ts";
+import { openRegular, visitLogs } from "./logs.ts";
 import { FIELDS, type Counts } from "./model.ts";
 import { DEFAULT_PATHS, type Source } from "./sources.ts";
 
@@ -63,7 +63,7 @@ function aggregate() {
 
 /** Only consume visitor results after this promise resolves: the footer and gzip CRC are checked last. */
 export async function readPortable(path: string, visit?: (row: Row) => void): Promise<Summary> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const file = await openRegular(path);
   try {
     const info = await file.stat();
     check(info.isFile() && info.size > 0 && info.size <= compressed);
