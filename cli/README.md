@@ -6,7 +6,7 @@ History commands run offline. They don't need a provider account, an API key, or
 
 ## Install
 
-Release targets: **Linux x64 with glibc** (tested on Ubuntu 24.04), **macOS arm64** (Apple Silicon), and **Windows x64** (experimental). The npm package requires Node.js 22.19 or newer. It includes the native quota collector, has no runtime npm dependencies, and needs no install scripts.
+**Linux x64 with glibc** (tested on Ubuntu 24.04). The npm package requires Node.js 22.19 or newer. It includes the native quota collector, has no runtime npm dependencies, and needs no install scripts.
 
 ```sh
 npm install --global @jbcode/roam-usage
@@ -131,8 +131,6 @@ install -m755 roam-usage-v0.1.0-linux-x64/roam-usage roam-usage-v0.1.0-linux-x64
 export PATH="$HOME/.local/bin:$PATH"
 roam-usage doctor
 ```
-
-For Apple Silicon, use `darwin-arm64` instead of `linux-x64` and verify with `shasum -a 256 -c`. On Windows, compare `Get-FileHash -Algorithm SHA256` with the `win32-x64` archive checksum, extract with `tar.exe -xzf`, and add the folder containing `roam-usage.exe` and `roam-usage-core.exe` to PATH. Use native `claude.exe` and `codex.exe`, not shell shims. Write exports to a private directory on NTFS or another filesystem with hard links.
 
 Keep the two executables together. The standalone CLI embeds a Bun runtime and needs no Node, Bun or Blood installation. The npm package uses your existing Node runtime instead. Both include the same Blood collector.
 

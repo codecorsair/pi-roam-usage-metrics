@@ -8,8 +8,9 @@ import { checkHost, checkVersion, digest, host, pack, readCore, suffix, targets,
 const root = import.meta.dirname;
 const [mode, ...args] = process.argv.slice(2);
 const universal = mode === '--universal';
-if (mode && !((mode === '--native' && args.length === 1) || (universal && args.length === 2 && host === 'linux-x64'))) {
-  throw new Error('Usage: node release.mjs [--native <out> | --universal <nativeRoot> <out> (Linux x64)]');
+const assemble = universal || mode === '--linux';
+if (mode && !((mode === '--native' && args.length === 1) || (assemble && args.length === 2 && host === 'linux-x64'))) {
+  throw new Error('Usage: node release.mjs [--native <out> | --linux|--universal <nativeRoot> <out> (Linux x64)]');
 }
 checkHost();
 const version = pkg.version;
@@ -44,8 +45,8 @@ const dir = join(work, label), npm = join(work, 'npm');
 const cores = new Map();
 const artifacts = [];
 try {
-  if (universal) {
-    for (const target of targets) cores.set(target, readCore(core(resolve(args[0]), target), target));
+  if (assemble) {
+    for (const target of universal ? targets : [host]) cores.set(target, readCore(core(resolve(args[0]), target), target));
   } else {
     mkdirSync(dir);
     const blood = process.env.BLOOD || 'blood';
@@ -71,9 +72,9 @@ try {
     docs(npm, true);
     const manifest = universal ? pkg : {...pkg, os:[process.platform], cpu:[process.arch], ...(host === 'linux-x64' && {libc:['glibc']})};
     artifacts.push(pack(npm, work, manifest));
-    if (universal) artifacts.push(packPlugin(cores, work));
+    if (assemble) artifacts.push(packPlugin(cores, work, !universal));
   }
-  run(process.execPath,['smoke.mjs', ...artifacts]);
+  run(process.execPath,['smoke.mjs', ...(mode === '--linux' ? ['--linux'] : []), ...artifacts]);
   for (const file of artifacts) emit(file);
   if (!mode) copy(dir, join(out,label));
   if (mode === '--native') writeCore(core(out, host), cores.get(host));

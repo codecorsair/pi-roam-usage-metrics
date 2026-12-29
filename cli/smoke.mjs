@@ -9,7 +9,8 @@ import pkg from './package.json' with {type:'json'};
 import plugin from '../../roam-plugins/usage-metrics/package.json' with {type:'json'};
 import { host, readCore, runNpm, stamp, suffix, targets } from './release-lib.mjs';
 
-const paths = process.argv.slice(2).map(p => resolve(p));
+const linux = process.argv[2] === '--linux';
+const paths = process.argv.slice(linux ? 3 : 2).map(p => resolve(p));
 const tar = paths.find(p => p.endsWith('.tar.gz'));
 const [tgz, pluginTgz] = paths.filter(p => p.endsWith('.tgz'));
 assert.ok(tar || tgz);
@@ -39,12 +40,17 @@ try {
       const installed = JSON.parse(readFileSync(join(modules,manifest.name,'package.json'),'utf8'));
       assert.equal(installed.version,manifest.version);
       assert.ok(!installed.private);
+      if (linux) {
+        assert.deepEqual(installed.os, ['linux']);
+        assert.deepEqual(installed.cpu, ['x64']);
+        assert.deepEqual(installed.libc, ['glibc']);
+      }
     }
   }
   if (pluginTgz) {
     const root = join(modules,plugin.name);
     assert.equal(JSON.parse(readFileSync(join(root,'plugin.json'),'utf8')).version,plugin.version);
-    for (const target of targets) {
+    for (const target of linux ? ['linux-x64'] : targets) {
       const probe = join(root,'bin',target,'roam-usage'+suffix(target));
       const data = readCore(probe,target);
       assert.ok(data.equals(readFileSync(join(npmBin,target,'roam-usage-core'+suffix(target)))));

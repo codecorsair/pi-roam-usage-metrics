@@ -10,7 +10,7 @@ const root = import.meta.dirname;
 const service = join(root, '../../services/roam-usage');
 const probe = (base, target) => join(base, 'bin', target, 'roam-usage' + suffix(target));
 
-export function packPlugin(cores, out) {
+export function packPlugin(cores, out, linux = false) {
   const stage = mkdtempSync(join(tmpdir(), 'usage-package-'));
   try {
     for (const file of readdirSync(root)) {
@@ -23,7 +23,7 @@ export function packPlugin(cores, out) {
       cpSync(join(service,'notices',notice), join(stage,'notices',notice));
     }
     const {scripts, devDependencies, ...runtime} = pkg;
-    return pack(stage, out, runtime);
+    return pack(stage, out, linux ? {...runtime, os:['linux'], cpu:['x64'], libc:['glibc']} : runtime);
   } finally { rmSync(stage, {recursive:true,force:true}); }
 }
 
