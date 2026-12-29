@@ -13,7 +13,7 @@
     "./contract.ts": "./contract.ts"
   },
   "devDependencies": {
-    "@earendil-works/pi-roam": "^1.10.0",
+    "@earendil-works/pi-roam": "^1.11.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "typescript": "^6.0.0"
