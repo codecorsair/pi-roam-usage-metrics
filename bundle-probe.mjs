@@ -1,6 +1,6 @@
 // Release-time only. Roam installs npm packages with lifecycle scripts disabled.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkHost, checkVersion, host, pack, suffix, writeCore } from '../../services/roam-usage/release-lib.mjs';
@@ -14,9 +14,17 @@ export function packPlugin(cores, out, linux = false) {
   const stage = mkdtempSync(join(tmpdir(), 'usage-package-'));
   try {
     for (const file of readdirSync(root)) {
-      if (!/\.(tsx?|css)$/.test(file) && !['README.md','sync-logs.sh','plugin.json','tsconfig.json'].includes(file)) continue;
+      if (!/\.(tsx?|css)$/.test(file) && !['SETUP.md','sync-logs.sh','plugin.json','tsconfig.json'].includes(file)) continue;
       cpSync(join(root, file), join(stage, file));
     }
+    // npm renders the README outside the package, so use versioned asset URLs.
+    const base = `https://cdn.jsdelivr.net/npm/${pkg.name}@${pkg.version}/`;
+    const readme = readFileSync(join(root, 'README.md'), 'utf8');
+    for (const [, file] of readme.matchAll(/\]\((media\/[a-z-]+\.png)\)/g)) {
+      cpSync(join(root, file), join(stage, file));
+    }
+    writeFileSync(join(stage, 'README.md'), readme.replaceAll('](media/', `](${base}media/`)
+      .replace('](SETUP.md)', `](${base}SETUP.md)`));
     for (const [target, data] of cores) writeCore(probe(stage, target), data);
     cpSync(join(root, '../../LICENSE'), join(stage, 'LICENSE'));
     for (const notice of ['Blood-LICENSE','Blood-NOTICES.md','UNICODE-LICENSE.txt']) {
