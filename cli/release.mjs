@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import pkg from './package.json' with { type: 'json' };
-import { packPlugin } from '../../roam-plugins/usage-metrics/bundle-probe.mjs';
+import { packPlugin } from '../bundle-probe.mjs';
 import { checkHost, checkVersion, digest, host, pack, readCore, suffix, targets, writeCore } from './release-lib.mjs';
 
 const root = import.meta.dirname;
@@ -22,7 +22,7 @@ const core = (dir, target) => join(dir, target, 'roam-usage-core' + suffix(targe
 const copy = (from, to) => cpSync(from, to, {recursive:true});
 const readme = readFileSync(join(root, 'README.md'), 'utf8');
 function docs(stage, npm) {
-  copy(join(root,'../../LICENSE'),join(stage,'LICENSE'));
+  copy(join(root,'../LICENSE'),join(stage,'LICENSE'));
   for (const name of ['notices','media']) copy(join(root,name),join(stage,name));
   const prefix = `https://cdn.jsdelivr.net/npm/${pkg.name}@${version}/media/`;
   writeFileSync(join(stage,'README.md'), npm ? readme.replaceAll('](media/', `](${prefix}`) : readme);

@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { readPortable, writePortable, type Row } from "../portable.ts";
 
-const cli = fileURLToPath(new URL("../../../services/roam-usage/history.ts", import.meta.url));
+const cli = fileURLToPath(new URL("../cli/history.ts", import.meta.url));
 const run = promisify(execFile);
 async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "roam-archive-"));

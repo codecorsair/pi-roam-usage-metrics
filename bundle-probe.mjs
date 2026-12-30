@@ -3,11 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkHost, checkVersion, host, pack, suffix, writeCore } from '../../services/roam-usage/release-lib.mjs';
+import { checkHost, checkVersion, host, pack, suffix, writeCore } from './cli/release-lib.mjs';
 import pkg from './package.json' with {type:'json'};
 
 const root = import.meta.dirname;
-const service = join(root, '../../services/roam-usage');
+const service = join(root, 'cli');
 const probe = (base, target) => join(base, 'bin', target, 'roam-usage' + suffix(target));
 
 export function packPlugin(cores, out, linux = false) {
@@ -26,7 +26,7 @@ export function packPlugin(cores, out, linux = false) {
     writeFileSync(join(stage, 'README.md'), readme.replaceAll('](media/', `](${base}media/`)
       .replace('](SETUP.md)', `](${base}SETUP.md)`));
     for (const [target, data] of cores) writeCore(probe(stage, target), data);
-    cpSync(join(root, '../../LICENSE'), join(stage, 'LICENSE'));
+    cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
     for (const notice of ['Blood-LICENSE','Blood-NOTICES.md','UNICODE-LICENSE.txt']) {
       cpSync(join(service,'notices',notice), join(stage,'notices',notice));
     }

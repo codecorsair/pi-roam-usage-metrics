@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: harness-tools-linux
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select preinstalled runner tools
+        run: |
+          printf '%s\n' /opt/harness-tools/node/node_modules/.bin /opt/harness-tools/bun/1.4.4/bin >> "$GITHUB_PATH"
+          echo BLOOD=/opt/harness-tools/blood/0.0.26/blood >> "$GITHUB_ENV"
+      - name: Install Linux build tools
+        shell: bash
+        run: bash scripts/linux-tools.sh
+      - name: Test and pack
+        shell: bash
+        run: bash scripts/check.sh "$RUNNER_TEMP/packed-$GITHUB_SHA"
+      # The tag reaches GitHub through the push mirror, where it starts the trusted publish.
+      - name: Tag an unreleased version
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: bash scripts/tag-release.sh

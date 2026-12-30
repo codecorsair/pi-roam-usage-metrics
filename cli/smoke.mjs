@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import pkg from './package.json' with {type:'json'};
-import plugin from '../../roam-plugins/usage-metrics/package.json' with {type:'json'};
+import plugin from '../package.json' with {type:'json'};
 import { host, readCore, runNpm, stamp, suffix, targets } from './release-lib.mjs';
 
 const linux = process.argv[2] === '--linux';

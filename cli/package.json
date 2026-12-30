@@ -12,5 +12,5 @@
   "cpu": ["x64", "arm64"],
   "engines": {"node": ">=22.19.0"},
   "publishConfig": {"access": "public", "registry": "https://registry.npmjs.org/"},
-  "repository": {"type": "git", "url": "git+https://github.com/codecorsair/pi-roam-releases.git"}
+  "repository": {"type": "git", "url": "git+https://github.com/codecorsair/pi-roam-usage-metrics.git"}
 }

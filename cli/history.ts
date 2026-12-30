@@ -2,9 +2,9 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { expandHome } from "../../roam-plugins/usage-metrics/logs.ts";
-import { readPortable, writePortable } from "../../roam-plugins/usage-metrics/portable.ts";
-import { DEFAULT_PATHS, EXPORT_DIR, type Source } from "../../roam-plugins/usage-metrics/sources.ts";
+import { expandHome } from "../logs.ts";
+import { readPortable, writePortable } from "../portable.ts";
+import { DEFAULT_PATHS, EXPORT_DIR, type Source } from "../sources.ts";
 
 import { help } from "./help.ts";
 class UsageError extends Error {}
