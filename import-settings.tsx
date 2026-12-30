@@ -30,8 +30,8 @@ function Command({ command }: { command: string }) {
 
 function ExportHelp() {
   return <details className={css.help}><summary>How to export</summary>
-    <p>On the machine with the logs, extract the standalone release. Keep both executables together (on Windows, in a folder on <code>PATH</code>), then export all supported folders or specify one directory. On Linux and macOS:</p>
-    <Command command={'install -d ~/.local/bin && install -m755 roam-usage roam-usage-core ~/.local/bin/ && export PATH="$HOME/.local/bin:$PATH"'} />
+    <p>On the machine with the logs, install the CLI with npm (Node.js 22.19 or later), then export all supported folders or specify one directory:</p>
+    <Command command="npm install --global @jbcode/roam-usage" />
     <Command command="roam-usage export --all --output usage.jsonl.gz" />
     <Command command="roam-usage export --harness codex --directory ~/.codex/sessions --output codex.jsonl.gz" />
     <p>Project names are included by default. Add <code>--anonymize-projects</code> to hide them.</p>
