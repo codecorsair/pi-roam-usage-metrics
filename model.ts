@@ -122,20 +122,32 @@ export function timeline(range: Range, now: number, reports: readonly Report[]) 
 }
 
 export type Sample = { at: number; percent: number };
-export type Plan = { id: string; name: string; provider?: string; kind: "plan"; resets: number; samples: Sample[] };
+export type Plan = { id: string; name: string; provider?: string; kind: "plan"; resets: number; samples: Sample[]; period?: number };
 export type Budget = { id: string; name: string; provider?: string; kind: "api"; spent: number; budget: number; at: number };
 export type Meter = Plan | Budget;
 export const MAX_METERS = 12;
+/** Collected readings: one per provider, plus probe snapshots. */
+export const MAX_READINGS = 32;
+export const parseReadings = (value: unknown) => parseMeters(value, MAX_READINGS);
 export function updatePlan(old: Plan | undefined, next: Plan, sample: Sample): Plan {
   const history = old?.resets === next.resets ? old.samples.filter(({ at }) => at < sample.at) : [];
   // Preserve the earliest observation, even under frequent scheduled polling.
   const samples = [...history, sample];
   return { ...next, samples: samples.length > 28 ? [samples[0]!, ...samples.slice(-27)] : samples };
 }
+/** The same UTC time one calendar month earlier, clamped to that month's length. */
+export function monthBefore(at: number) {
+  const date = new Date(at);
+  const days = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 0)).getUTCDate();
+  date.setUTCMonth(date.getUTCMonth() - 1, Math.min(date.getUTCDate(), days));
+  return date.getTime();
+}
 export function forecast(plan: Plan, now: number) {
   const latest = plan.samples.at(-1);
   if (!latest || now >= plan.resets || now - latest.at > 2 * DAY || latest.at > now) return undefined;
-  const windowStart = plan.resets - 7 * DAY;
+  const length = plan.period ?? 7 * DAY;
+  const windowStart = plan.resets - length;
+  const monthly = length > 8 * DAY;
   if (latest.at < windowStart || latest.at >= plan.resets) return undefined;
   if (latest.percent >= 100) return { kind: "exhausted" } as const;
   // Estimate at the sample time, not the display time: idle polling must not change the rate.
@@ -143,9 +155,9 @@ export function forecast(plan: Plan, now: number) {
   const elapsed = latest.at - windowStart;
   if (!start || !elapsed || latest.percent < start.percent) return undefined;
   const span = latest.at - start.at;
-  const stage = span < HOUR / 2 ? "Weekly pace" : span < 2 * HOUR ? "Preliminary"
+  const stage = span < HOUR / 2 ? (monthly ? "Monthly pace" : "Weekly pace") : span < 2 * HOUR ? "Preliminary"
     : span < 6 * HOUR ? "Early estimate" : span < DAY ? "Observed pace" : "24h+ trend";
-  // Weekly usage starts at zero. Blend in observed changes gradually to damp short bursts
+  // Usage in a window starts at zero. Blend in observed changes gradually to damp short bursts
   // and percentage rounding, then use only observed pace after six hours of samples.
   const weight = span < HOUR / 2 ? 0 : Math.min(1, span / (6 * HOUR));
   const weekly = latest.percent / elapsed;
@@ -158,15 +170,16 @@ export function forecast(plan: Plan, now: number) {
 export function meterPercent(meter: Meter) {
   return meter.kind === "plan" ? (meter.samples.at(-1)?.percent ?? 0) : 100 * meter.spent / meter.budget;
 }
-export function parseMeters(value: unknown): Meter[] | undefined {
+export function parseMeters(value: unknown, max = MAX_METERS): Meter[] | undefined {
   const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0;
-  if (!Array.isArray(value) || value.length > MAX_METERS) return;
+  if (!Array.isArray(value) || value.length > max) return;
   for (const row of value) {
     if (!row || typeof row.id !== "string" || typeof row.name !== "string" || !row.name.trim() || row.name.length > 64) return;
     if (row.provider !== undefined && typeof row.provider !== "string") return;
     if (row.kind === "api") {
       if (!finite(row.at) || !finite(row.spent) || !finite(row.budget) || row.budget === 0 || !Number.isFinite(meterPercent(row))) return;
     } else if (row.kind === "plan") {
+      if (row.period !== undefined && !(finite(row.period) && row.period >= DAY && row.period <= 32 * DAY)) return;
       if (!finite(row.resets) || !Array.isArray(row.samples) || !row.samples.length || row.samples.length > 28) return;
       let previous = -1;
       for (const sample of row.samples) {
@@ -179,10 +192,13 @@ export function parseMeters(value: unknown): Meter[] | undefined {
   return value as Meter[];
 }
 
+const PROVIDER_KEYS = ["anthropic", "openai-codex", "openrouter", "github-copilot", "xai", "google", "kimi", "mistral", "perplexity",
+  "cursor", "kiro", "factory", "opencode-go", "command-code", "modelstudio", "zai", "ollama", "openkodo", "deeprelay"];
+
 /** Import the secret-free v1 output from the optional Blood probe; account labels are user-chosen. */
 export function importReading(meters: Meter[], input: unknown, now: number, newId: string): Meter[] | undefined {
   if (!input || typeof input !== "object") return;
-  const data = input as { version?: unknown; provider?: unknown; kind?: unknown; name?: unknown; at?: unknown; resets?: unknown; percent?: unknown; spent?: unknown; budget?: unknown };
+  const data = input as { version?: unknown; provider?: unknown; kind?: unknown; name?: unknown; at?: unknown; resets?: unknown; percent?: unknown; spent?: unknown; budget?: unknown; period?: unknown };
   if (data.version !== 1 || typeof data.name !== "string" || !data.name.trim() || typeof data.at !== "number" ||
     !Number.isSafeInteger(data.at) || data.at < 0 || data.at > now + 60_000) return;
   const matching = meters.filter((row) => row.kind === data.kind && row.name === data.name);
@@ -194,12 +210,13 @@ export function importReading(meters: Meter[], input: unknown, now: number, newI
   if (data.kind === "plan" && typeof data.resets === "number" && typeof data.percent === "number") {
     if (data.resets <= now || (old?.kind === "plan" && at <= (old.samples.at(-1)?.at ?? 0))) return;
     next = updatePlan(old?.kind === "plan" ? old : undefined,
-      { kind: "plan", id, name, resets: data.resets, samples: [] }, { at, percent: data.percent });
+      { kind: "plan", id, name, resets: data.resets, samples: [], ...(typeof data.period === "number" && { period: data.period }) },
+      { at, percent: data.percent });
   } else if (data.kind === "api" && typeof data.spent === "number" && typeof data.budget === "number") {
     if (old?.kind === "api" && at <= old.at) return;
     next = { kind: "api", id, name, at, spent: data.spent, budget: data.budget };
   } else return;
-  if (typeof data.provider === "string" && ["anthropic", "openai-codex", "openrouter"].includes(data.provider)) next.provider = data.provider;
+  if (typeof data.provider === "string" && PROVIDER_KEYS.includes(data.provider)) next.provider = data.provider;
   return parseMeters(old ? meters.map((row) => row.id === old.id ? next : row) : [...meters, next]);
 }
 
@@ -210,7 +227,15 @@ export function providerAlias(label: string) {
   if (words.includes("claude") || words.includes("anthropic")) return "anthropic";
   if (words.includes("codex")) return "openai-codex";
   if (words.some((word) => ["openai", "chatgpt", "gpt"].includes(word))) return "openai";
-  if (words.includes("gemini")) return "google";
+  if (words.includes("gemini") || words.includes("antigravity")) return "google";
+  if (words.includes("copilot")) return "github-copilot";
+  if (words.includes("grok") || words.includes("supergrok")) return "xai";
+  if (words.includes("kimi") || words.includes("moonshot")) return "kimi";
+  if (words.includes("mistral") || words.includes("vibe")) return "mistral";
+  if (words.includes("perplexity")) return "perplexity";
+  if (words.includes("droid") || words.includes("factory")) return "factory";
+  const own = ["cursor", "kiro", "zai", "ollama", "openkodo", "deeprelay"].find((word) => words.includes(word));
+  if (own) return own;
   return undefined;
 }
 

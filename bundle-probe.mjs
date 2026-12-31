@@ -27,7 +27,7 @@ export function packPlugin(cores, out, linux = false) {
       .replace('](SETUP.md)', `](${base}SETUP.md)`));
     for (const [target, data] of cores) writeCore(probe(stage, target), data);
     cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
-    for (const notice of ['Blood-LICENSE','Blood-NOTICES.md','UNICODE-LICENSE.txt']) {
+    for (const notice of ['Blood-LICENSE','Blood-NOTICES.md','UNICODE-LICENSE.txt','ai-usagebar-LICENSE']) {
       cpSync(join(service,'notices',notice), join(stage,'notices',notice));
     }
     const {scripts, devDependencies, ...runtime} = pkg;

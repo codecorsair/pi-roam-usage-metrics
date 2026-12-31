@@ -33,6 +33,7 @@
 .form { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .form label { display: grid; gap: 3px; }
 .form input[type="number"] { width: 7rem; }
+.form input[type="password"] { flex: 1 1 12rem; }
 .buttons, .ranges { display: flex; gap: 6px; flex-wrap: wrap; }
 .report { border-top: 1px solid var(--edge); padding-top: 12px; display: grid; gap: 12px; min-width: 0; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 5px; margin: 0; }
@@ -87,6 +88,9 @@
 .settings [role="alert"] { color: var(--amber); }
 .settings .import input { display: block; margin-top: 4px; }
 .sources { display: grid; min-width: 0; gap: 8px; }
+.sources h4 { margin: 6px 0 0; font-size: .8rem; }
+.sources p code { display: inline; }
+.sources > div > button { justify-self: start; margin-top: 4px; }
 .sources .line { align-items: center; border-bottom: 1px solid var(--edge); padding-block: 4px 8px; }
 .sources code { display: block; color: var(--quiet); overflow-wrap: anywhere; font-size: .76rem; }
 .path { flex: 1 1 100%; }
@@ -125,9 +129,10 @@
 .table button.sortColumn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 .privacy { display: flex; align-items: center; justify-content: space-between; cursor: pointer; gap: 12px; }
-.settings .privacy input { appearance: none; margin: 0; padding: 2px; background: var(--quiet); border: 0; width: 36px; height: 21px; border-radius: 20px; cursor: pointer; }
-.settings .privacy input:checked { background: var(--blue); }
-.privacy input::before { content: ""; display: block; width: 17px; height: 17px; border-radius: 50%; background: light-dark(white, #15181b); }
-.privacy input:checked::before { margin-inline-start: auto; }
-.privacy input:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-@media (forced-colors: active) { .settings .privacy input { appearance: auto; } }
+.settings .privacy input, .settings .switchLabel input { appearance: none; margin: 0; padding: 2px; background: var(--quiet); border: 0; width: 36px; height: 21px; border-radius: 20px; cursor: pointer; }
+.settings .privacy input:checked, .settings .switchLabel input:checked { background: var(--blue); }
+.privacy input::before, .switchLabel input::before { content: ""; display: block; width: 17px; height: 17px; border-radius: 50%; background: light-dark(white, #15181b); }
+.privacy input:checked::before, .switchLabel input:checked::before { margin-inline-start: auto; }
+.privacy input:focus-visible, .switchLabel input:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+@media (forced-colors: active) { .settings .privacy input, .settings .switchLabel input { appearance: auto; } }
+.switchLabel { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }

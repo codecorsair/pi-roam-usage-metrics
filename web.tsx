@@ -12,7 +12,7 @@ import { Connections } from "./connections.tsx";
 import { ProjectPrivacy } from "./privacy.tsx";
 import { ProjectPrivacyPreference, PassiveUsage, Directories, ManualMeters, LogUsage, ProbeReadings } from "./contract.ts";
 import { Dashboard, MeterRows } from "./dashboard.tsx";
-import { type Meter, parseMeters, type Range } from "./model.ts";
+import { type Meter, parseMeters, parseReadings, type Range } from "./model.ts";
 import { usagePlugin } from "./plugin.ts";
 import type { Check } from "./health.ts";
 import { SignInAlerts } from "./health-ui.tsx";
@@ -44,7 +44,7 @@ function useProviderMeters() {
       if (!plain || stopped) return;
       const result = await overlap((ctx) => plain.read({}, ctx));
       if (stopped) return;
-      const meters = result.kind === "done" ? parseMeters(JSON.parse(result.value.meters)) : undefined;
+      const meters = result.kind === "done" ? parseReadings(JSON.parse(result.value.meters)) : undefined;
       setState({ meters: meters ?? [], checks: result.kind === "done" ? result.value.checks : [], rejected: result.kind !== "done" || result.value.rejected || !meters });
       timer = setTimeout(poll, 5 * 60_000);
     }

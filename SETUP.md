@@ -2,26 +2,52 @@
 
 Open **Your settings → Usage Metrics** or choose **Usage settings** in the report. You can enter a plan’s current percentage and reset date or an API budget without connecting a provider.
 
-## Automatic Claude and Codex readings
+## Automatic subscription readings
 
-The bundled collector runs on the Pi server. Signing in to a provider in Roam does not sign in its command-line client.
+The bundled collector runs on the Pi server and is on by default. Settings lists the providers it detects there (a client or a saved sign-in) and lets you add any other from a list. Signing in to a provider in Roam does not sign in its command-line client.
 
-1. Install the official client for each plan you want to track on the server. As the OS user running Pi, run `claude auth login --claudeai` or `codex login` (choose ChatGPT). The collector looks in `~/.local/bin`, `~/.bun/bin` and standard system paths. It also needs system curl.
+As the OS user running Pi, sign in to the official client for each plan you want to track:
 
-   On **macOS**, Homebrew’s `/opt/homebrew/bin` is searched too. On **Windows**, the collector looks for `claude.exe` and `codex.exe` (also on `PATH`); the `.cmd` shims that `npm install -g` creates are not used, so install the native client.
-2. Run `pi-roam paths` to locate the Pi **state** directory. Inside it, create or edit `usage-metrics/credentials.json` as the server user. Set the file permissions to `0600`. Enable only the clients you use:
+| Provider | Sign in with | Window | What is read |
+| --- | --- | --- | --- |
+| Claude | `claude auth login --claudeai` | Weekly | Asks the client |
+| Codex | `codex login` (choose ChatGPT) | Weekly | Asks the client |
+| GitHub Copilot | `gh auth login --web` | Monthly | Token from `gh auth token`, then GitHub’s quota service |
+| Grok | `grok login` | Weekly or monthly | `grok usage --json` |
+| Gemini | `agy` (Antigravity CLI 1.5.22 or later) | Weekly | `agy usage --json` |
+| Kimi | `kimi` (Kimi Code) | Weekly or monthly | `~/.kimi-code` sign-in, read-only |
+| Mistral | `vibe --setup` (Mistral Vibe) | Monthly | `MISTRAL_API_KEY` from `~/.vibe/.env`, read-only |
 
-   ```json
-   {"USE_CLAUDE_CLI": true, "USE_CODEX_CLI": true}
-   ```
+| Cursor | Cursor app or `cursor-agent login` | Monthly | Saved sign-in, read-only |
+| Kiro | `kiro-cli login` | Monthly | Saved sign-in, read-only |
+| Droid (Factory) | `droid` (Linux only, needs `secret-tool`) | Weekly or monthly | Keyring sign-in, read-only |
+| OpenCode Go | `opencode auth login` | Weekly or monthly | Saved key, read-only |
+| Command Code | `commandcode` | Weekly or monthly | Saved sign-in, read-only |
+| Alibaba Model Studio | `bl auth login --console` | Weekly or monthly | Saved console token, read-only |
+| Z.AI | API key in settings | Weekly | Key you save |
+| Ollama Cloud | API key in settings | Weekly or monthly | Key you save |
+| OpenKodo | API key in settings | Weekly or monthly | Key you save |
+| DeepRelay | API key with `billing:read` in settings | Monthly | Key you save |
 
-   On **Windows** this file is not read, because its privacy can’t be checked. Set `ROAM_USAGE_USE_CLAUDE_CLI=1` and/or `ROAM_USAGE_USE_CODEX_CLI=1` in the Pi server’s environment instead, and restart it.
+Where a plan has both a weekly and a monthly limit, the meter shows whichever is more used.
 
-3. Choose **Refresh now** in Usage Metrics settings. The default interval is two hours. Choose **Off** to stop scheduled checks.
+**API keys** (Z.AI, Ollama Cloud, OpenKodo, DeepRelay, OpenRouter): add the provider in settings and save its key there. Keys are encrypted in Pi Roam’s vault and are never sent back to the browser. On Windows the vault’s own key is not yet encrypted, so your profile’s permissions are what protect them. A backup holds them encrypted; restoring them needs the vault’s recovery key.
 
-The collector asks the signed-in clients for limits without sending a model prompt. Claude’s usage interface is experimental. If you see a sign-in reminder, sign in again on the server and refresh. Claude renewal reminders start no earlier than 24 hours before the earliest reported expiration.
+Sign-ins for Kimi, Kiro and Droid expire and are never renewed by the collector, so use the client now and then to keep those readings current.
 
-For direct provider access, the server also accepts `ROAM_USAGE_CLAUDE_TOKEN`, `ROAM_USAGE_CODEX_TOKEN`, or `ROAM_USAGE_OPENROUTER_KEY` in its environment or (on Linux and macOS) the same private file. Keep secrets out of session folders and history archives.
+The collector looks in `~/.local/bin`, `~/.bun/bin` and standard system paths (and `~/.grok/bin` for Grok).
+
+On **macOS**, Homebrew’s `/opt/homebrew/bin` is searched too. On **Windows**, the collector looks for `.exe` clients (also on `PATH`); the `.cmd` shims that `npm install -g` creates are not used, so install the native client.
+
+Apart from Claude and Codex, these usage interfaces are undocumented or unstable and may change.
+
+**Perplexity** offers no way to read a subscription limit. Add it under **Quotas & API budgets** as a subscription meter and update the percentage by hand.
+
+Choose **Refresh now** in Usage Metrics settings to check right away. Each provider has its own switch there; turning one off stops its checks and drops its reading. The default interval is two hours. Choose **Off** to stop scheduled checks.
+
+No reading sends a model prompt. Claude’s usage interface is experimental. If you see a sign-in reminder, sign in again on the server and refresh. Claude renewal reminders start no earlier than 24 hours before the earliest reported expiration.
+
+Keep secrets out of session folders and history archives.
 
 ## Other session histories
 

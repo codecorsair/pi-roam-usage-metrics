@@ -43,18 +43,23 @@ function loginFailure(error: unknown, claude: boolean) {
   return /^Not logged in\s*$/im.test(`${e.stdout ?? ""}\n${e.stderr ?? ""}`);
 }
 
-// Only an OS-side opt-in enables CLI calls. Neither commands nor arguments come from a page.
+const systemFolders = () => windows
+  ? [systemPath, ...(process.env.PATH ?? "").split(delimiter).filter(isAbsolute)]
+  : ["/usr/local/bin", "/usr/bin", "/bin", "/opt/homebrew/bin"];
+
+export async function findCLI(home: string, name: string, folders = systemFolders(), extra: string[] = []) {
+  for (const folder of [...extra, join(home, ".local/bin"), join(home, ".bun/bin"), ...folders]) {
+    const candidate = join(folder, windows ? `${name}.exe` : name);
+    if (await access(candidate, constants.X_OK).then(() => stat(candidate)).then(s => s.isFile(), () => false)) return candidate;
+  }
+}
+
+// Neither commands nor arguments come from a page.
 export async function localCLI(home: string, dir: string, binary: string, id: "claude" | "codex", check: Check, signal?: AbortSignal) {
-  const folders = windows
-    ? [systemPath, ...(process.env.PATH ?? "").split(delimiter).filter(isAbsolute)]
-    : ["/usr/local/bin", "/usr/bin", "/bin", "/opt/homebrew/bin"];
+  const folders = systemFolders();
   const env = childEnv(folders.join(delimiter), home);
   const options = { env, windowsHide: true, cwd: dir, timeout: 6000, maxBuffer: 8192, signal };
-  let cli: string | undefined;
-  for (const folder of [join(home, ".local/bin"), join(home, ".bun/bin"), ...folders]) {
-    const candidate = join(folder, windows ? `${id}.exe` : id);
-    if (await access(candidate, constants.X_OK).then(() => stat(candidate)).then(s => s.isFile(), () => false)) { cli = candidate; break; }
-  }
+  const cli = await findCLI(home, id, folders);
   if (!cli) { check.kind = "missing"; return { status: "CLI not installed" }; }
   if (id === "codex") {
     try {

@@ -12,6 +12,11 @@ const Report = obj({
   days: arr(obj({ at: int(), tokens: int() })),
 });
 
+/** Owns the keys saved from settings: Pi Roam's vault binds every secret to a thing. */
+export const KeyStoreKind = usagePlugin.thing("keys", {
+  version: 1, seed: { name: "Usage Metrics keys", input: {} }, input: obj({}), ticks: {},
+});
+
 export const SessionUsage = usagePlugin.remote("session-usage", {
   version: 2,
   params: { session: SessionId },
@@ -25,7 +30,7 @@ const Checks = arr(obj({ provider: oneOf(...PROVIDERS), kind: oneOf(...HEALTH), 
 
 // Serialized, whitelisted meter data only. Raw files never cross the wire.
 export const ProbeReadings = usagePlugin.remote("probe-readings", {
-  version: 2,
+  version: 3,
   params: {},
   hostAddress: () => Server(),
   admission: obj({}),
@@ -47,7 +52,7 @@ export const ProjectPrivacyPreference = usagePlugin.preference<{ enabled: boolea
 export const Directories = usagePlugin.preference<Source[]>("directories", { version: 1, schema: Sources, default: [] });
 const identity = { id: str({ max: 100 }), name: str({ min: 1, max: 64 }), provider: opt(str({ max: 100 })) };
 const MeterSchema = union([
-  obj({ ...identity, kind: lit("plan"), resets: int(), samples: arr(obj({ at: int(), percent: num() }), { min: 1, max: 28 }) }),
+  obj({ ...identity, kind: lit("plan"), resets: int(), period: opt(int()), samples: arr(obj({ at: int(), percent: num() }), { min: 1, max: 28 }) }),
   obj({ ...identity, kind: lit("api"), spent: num(), budget: num(), at: int() }),
 ]);
 // Null means this person hasn't saved a Roam preference yet. Keep their existing browser meters until then.
@@ -68,10 +73,13 @@ export const PassiveUsage = usagePlugin.remote("passive-usage", {
   methods: { read: method(obj({ sources: Sources }), obj({ plans: arr(MeterSchema, { max: 16 }), partial: bool() })) },
 });
 
-const CollectorStatus = obj({ minutes: int(), last: int(), health: str(), statuses: arr(str()), checks: Checks, running: bool() });
+const CollectorStatus = obj({ minutes: int(), enabled: arr(bool()), keys: arr(bool()), detected: arr(bool()), added: arr(bool()), last: int(), health: str(), statuses: arr(str()), checks: Checks, running: bool() });
 export const Collector = usagePlugin.remote("collector", {
-  version: 2, params: {}, hostAddress: () => Server(), admission: obj({}),
+  version: 3, params: {}, hostAddress: () => Server(), admission: obj({}),
   methods: {
+    add: method(obj({ provider: oneOf(...PROVIDERS), added: bool() }), CollectorStatus),
+    setKey: method(obj({ provider: oneOf(...PROVIDERS), value: str({ max: 4096 }) }), CollectorStatus),
+    toggle: method(obj({ provider: oneOf(...PROVIDERS), enabled: bool() }), CollectorStatus),
     status: method(obj({}), CollectorStatus), refresh: method(obj({}), CollectorStatus),
     configure: method(obj({ minutes: int({ min: 0, max: 120 }) }), CollectorStatus),
   },

@@ -28,7 +28,7 @@ export function MeterRows({ meters, now, checks = [], full = false }: { checks?:
       : projection?.kind === "exhausted" ? "Quota used"
       : projection?.kind === "runout" ? `${projection.stage} · ${projection.at <= now ? "may be out now" : `may run out ${shortDate(projection.at)}`}`
       : projection?.kind === "end" ? `${projection.stage} · ~${projection.percent}% by reset`
-      : "Waiting for a current weekly reading";
+      : "Waiting for a current reading";
     const measured = meter.kind === "plan" ? meter.samples.at(-1)?.at : meter.at;
     const stale = meter.kind === "plan" && now >= meter.resets;
     return <div className={css.meter} key={meter.id}>

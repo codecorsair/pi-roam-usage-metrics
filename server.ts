@@ -4,13 +4,16 @@ import { probeName } from "./local-cli.ts";
 import { createCollector } from "./collector.ts";
 import { usagePlugin } from "./plugin.ts";
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import { vaultKeys } from "./vault.ts";
+import { admitOwner, OneThing, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { MAX_READINGS } from "./model.ts";
 import { archivePage } from "./archives.ts";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { checkSource, scanLogs } from "./logs.ts";
 import { passivePlans } from "./passive.ts";
 import { createImports } from "./imports.ts";
-import { ProjectPrivacyPreference, Imports, Collector, PassiveUsage, Directories, ManualMeters, LogUsage, ArchiveUsage, ProbeReadings } from "./contract.ts";
+import { ProjectPrivacyPreference, Imports, Collector, PassiveUsage, Directories, ManualMeters, LogUsage, ArchiveUsage, ProbeReadings, KeyStoreKind } from "./contract.ts";
 import { readSnapshots } from "./snapshots.ts";
 
 export default defineFacet((host, facet) => {
@@ -29,13 +32,19 @@ export default defineFacet((host, facet) => {
   function getCollector(stateDir: string) {
     return collector ??= createCollector(join(stateDir, "usage-metrics"), pluginFile(`bin/${process.platform}-${process.arch}/${probeName}`));
   }
+  thingServer(host, KeyStoreKind, { implement: () => ({}) });
   contribute(host, usagePlugin.id("collection"), (self) => {
     const runtime = self.registry(ServerRuntime);
-    self.onLive((ctx) => getCollector(runtime.value.stateDir).start(ctx.abortSignal));
+    const secrets = self.get(Secrets, {});
+    const store = self.get(OneThing, { kind: KeyStoreKind.name });
+    self.onLive((ctx) => getCollector(runtime.value.stateDir).start(ctx.abortSignal,
+      vaultKeys(secrets, store.thing, join(runtime.value.stateDir, "usage-metrics", "keys.json"), ctx)));
   });
   host.serve(Collector, (_params, _principal, _admitted, self) => {
     const managed = getCollector(self.registry(ServerRuntime).value.stateDir);
-    return { status: async () => managed.status(), refresh: managed.refresh, configure: ({ minutes }) => managed.configure(minutes) };
+    return { status: () => managed.detect(), refresh: managed.refresh,
+      add: ({ provider, added }) => managed.add(provider, added), toggle: ({ provider, enabled }) => managed.toggle(provider, enabled),
+      setKey: ({ provider, value }) => managed.setKey(provider, value), configure: ({ minutes }) => managed.configure(minutes) };
   }, { admit: admitOwner });
   facet.contribute(Preferences, [Directories, ManualMeters, ProjectPrivacyPreference]);
   host.serve(PassiveUsage, (_params, _principal, _admitted, self) => {
@@ -67,7 +76,7 @@ export default defineFacet((host, facet) => {
       const extra = collector?.readings() ?? [];
       const snapshots = JSON.parse(result.meters) as { name: string }[];
       const names = new Set(extra.map((m) => m.name));
-      return { ...result, checks: collector?.status().checks ?? [], meters: JSON.stringify([...extra, ...snapshots.filter((m) => !names.has(m.name))].slice(0, 12)) };
+      return { ...result, checks: collector?.status().checks ?? [], meters: JSON.stringify([...extra, ...snapshots.filter((m) => !names.has(m.name))].slice(0, MAX_READINGS)) };
     } };
   }, { admit: admitOwner });
 });
