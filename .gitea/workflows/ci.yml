@@ -7,7 +7,28 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The mac-vm runner executes directly on the machine, so pull requests never reach it.
+  macos:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-arm64
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test the macOS collector
+        run: |
+          node scripts/install-blood.mjs darwin-arm64
+          export BLOOD=$(sed -n 's/^BLOOD=//p' "$GITHUB_ENV" | tail -1)
+          rm -rf "$RUNNER_TEMP/native"
+          node cli/release.mjs --native "$RUNNER_TEMP/native"
+      - uses: actions/upload-artifact@v3
+        with:
+          name: core-darwin-arm64
+          path: ${{ runner.temp }}/native/darwin-arm64/
+          if-no-files-found: error
+
   check:
+    needs: macos
+    if: always() && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
     runs-on: harness-tools-linux
     timeout-minutes: 45
     steps:
@@ -21,11 +42,19 @@ jobs:
       - name: Install Linux build tools
         shell: bash
         run: bash scripts/linux-tools.sh
-      - name: Test and pack
+      - if: needs.macos.result == 'success'
+        uses: actions/download-artifact@v3
+        with:
+          name: core-darwin-arm64
+          path: darwin-arm64
+      - name: Build, test and pack
         shell: bash
-        run: bash scripts/check.sh "$RUNNER_TEMP/packed-$GITHUB_SHA"
-      # The tag reaches GitHub through the push mirror, where it starts the trusted publish.
-      - name: Tag an unreleased version
+        run: |
+          mac=
+          [[ -d darwin-arm64 ]] && mac=darwin-arm64
+          bash scripts/check.sh "$RUNNER_TEMP/packed-$GITHUB_SHA" $mac
+      - name: Release an unreleased version
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: bash scripts/tag-release.sh
+        env:
+          GITEA_TOKEN: ${{ github.token }}
+        run: node scripts/release.mjs "$RUNNER_TEMP/packed-$GITHUB_SHA"
